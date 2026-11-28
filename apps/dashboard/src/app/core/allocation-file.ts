@@ -128,11 +128,10 @@ export async function parseAllocationFile(
  * نسخهٔ node به `fs` وابسته است.
  */
 async function readXlsx(file: File): Promise<string[][]> {
-  const { default: readXlsxFile } = await import('read-excel-file/browser');
-  const sheet = await readXlsxFile(file);
-  // تایپ `Sheet` کتابخانه آرایه‌ای از آرایه است اما متدهای Array را نشان نمی‌دهد
-  return (Array.from(sheet) as unknown as unknown[][]).map((row) =>
-    Array.from(row).map((cell) =>
+  const { readSheet } = await import('read-excel-file/browser');
+  const rows = await readSheet(file);
+  return rows.map((row) =>
+    row.map((cell) =>
       cell === null || cell === undefined ? '' : String(cell),
     ),
   );
