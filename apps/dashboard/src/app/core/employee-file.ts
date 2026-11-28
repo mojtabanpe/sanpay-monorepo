@@ -152,10 +152,10 @@ function digits(value: string): string {
 }
 
 async function readXlsx(file: File): Promise<string[][]> {
-  const { default: readXlsxFile } = await import('read-excel-file/browser');
-  const sheet = await readXlsxFile(file);
-  return (Array.from(sheet) as unknown as unknown[][]).map((row) =>
-    Array.from(row).map((cell) =>
+  const { readSheet } = await import('read-excel-file/browser');
+  const rows = await readSheet(file);
+  return rows.map((row) =>
+    row.map((cell) =>
       cell === null || cell === undefined ? '' : String(cell),
     ),
   );
