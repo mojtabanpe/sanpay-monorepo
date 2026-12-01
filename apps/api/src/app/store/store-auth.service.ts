@@ -79,6 +79,7 @@ export class StoreAuthService {
     code: string;
     category: string | null;
     phone: string | null;
+    city: string | null;
     address: string | null;
     logoUrl: string | null;
     latitude: { toString(): string } | null;
@@ -93,6 +94,7 @@ export class StoreAuthService {
       code: store.code,
       category: store.category,
       phone: store.phone,
+      city: store.city,
       address: store.address,
       logoUrl: store.logoUrl,
       latitude: store.latitude === null ? null : Number(store.latitude),

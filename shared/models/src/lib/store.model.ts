@@ -17,6 +17,7 @@ export interface EmployeeStore {
   code: string;
   name: string;
   category: string | null;
+  city: string | null;
   address: string | null;
   phone: string | null;
   logoUrl: string | null;
@@ -36,6 +37,7 @@ export interface StoreProfile {
   code: string;
   category: string | null;
   phone: string | null;
+  city: string | null;
   address: string | null;
   logoUrl: string | null;
   latitude: number | null;

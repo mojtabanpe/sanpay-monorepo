@@ -8,7 +8,7 @@ import {
   required,
   submit,
 } from '@angular/forms/signals';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '@sanpay/applets/auth';
 import { SanpayDatePickerWidth } from '@sanpay/dates';
 import {
@@ -22,10 +22,12 @@ import { HlmCardImports } from '@sanpay/ui/card';
 import { HlmDatePickerImports } from '@sanpay/ui/date-picker';
 import { HlmFieldImports } from '@sanpay/ui/field';
 import { HlmInputImports } from '@sanpay/ui/input';
+import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { HlmSkeletonImports } from '@sanpay/ui/skeleton';
 import { toLatinDigits } from '@sanpay/forms';
 import { firstValueFrom } from 'rxjs';
 import { TourismService } from '../data-access/tourism.service';
+import { TravelerBook } from '../ui/traveler-book';
 import {
   faNumber,
   isoToJalali,
@@ -57,10 +59,11 @@ function persianOnly(value: string | undefined): string {
     HlmDatePickerImports,
     HlmFieldImports,
     HlmInputImports,
+    HlmSheetImports,
     HlmSkeletonImports,
     FormField,
-    RouterLink,
     SanpayDatePickerWidth,
+    TravelerBook,
   ],
   templateUrl: './booking.html',
 })
@@ -74,9 +77,9 @@ export class BookingPage {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly travelersLoading = signal(true);
   protected readonly previousTravelers = signal<PreviousTraveler[]>([]);
   protected readonly selectedTraveler = signal<string | null>(null);
+  protected readonly travelerPickerOpen = signal(false);
 
   protected readonly travelerModel = signal<Required<HotelBookingGuest>>({
     firstName: '',
@@ -197,11 +200,22 @@ export class BookingPage {
     );
   }
 
+  protected openTravelerPicker(): void {
+    this.travelerPickerOpen.set(true);
+  }
+
+  protected onTravelerPickerState(state: string): void {
+    if (state === 'closed') {
+      this.travelerPickerOpen.set(false);
+    }
+  }
+
   protected selectPrevious(traveler: PreviousTraveler): void {
     this.fillTraveler(
       { ...traveler, birthdate: traveler.birthdate ?? '' },
       traveler.nationalCode,
     );
+    this.travelerPickerOpen.set(false);
   }
 
   protected travelerEdited(): void {
@@ -246,8 +260,6 @@ export class BookingPage {
     } catch {
       // اختلال این فهرست نباید جلوی رزرو یا ورود دستی مشخصات را بگیرد.
       this.previousTravelers.set([]);
-    } finally {
-      this.travelersLoading.set(false);
     }
   }
 

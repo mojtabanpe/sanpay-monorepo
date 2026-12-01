@@ -135,6 +135,10 @@ export class ListQueryDto {
   @IsOptional()
   @IsString()
   companyId?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
 }
 
 export class CreateCompanyDto {
@@ -357,6 +361,10 @@ export class CreateStoreDto {
   @IsNotEmpty()
   phone!: string;
 
+  @IsOptional()
+  @IsString()
+  city?: string;
+
   @IsString()
   @IsNotEmpty()
   address!: string;
@@ -415,6 +423,10 @@ export class UpdateStoreDto {
   @IsOptional()
   @IsString()
   phone?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
 
   @IsOptional()
   @IsString()

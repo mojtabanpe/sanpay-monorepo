@@ -70,17 +70,6 @@
           (input)="update('phone', $any($event.target).value)"
         />
       </hlm-field>
-      <hlm-field class="md:col-span-2">
-        <label hlmFieldLabel for="fld-5">نشانی (الزامی)</label>
-        <input
-          id="fld-5"
-          hlmInput
-          class="w-full"
-          required
-          [value]="form().address"
-          (input)="update('address', $any($event.target).value)"
-        />
-      </hlm-field>
       <hlm-field>
         <label hlmFieldLabel for="fld-logo">لوگوی فروشگاه</label>
         <input
@@ -90,6 +79,28 @@
           type="file"
           accept="image/*"
           (change)="selectLogo($event)"
+        />
+      </hlm-field>
+      <hlm-field>
+        <label hlmFieldLabel for="fld-city">شهر</label>
+        <input
+          id="fld-city"
+          hlmInput
+          class="w-full"
+          placeholder="مثلاً سیرجان، تهران…"
+          [value]="form().city"
+          (input)="update('city', $any($event.target).value)"
+        />
+      </hlm-field>
+      <hlm-field class="md:col-span-3">
+        <label hlmFieldLabel for="fld-5">نشانی (الزامی)</label>
+        <input
+          id="fld-5"
+          hlmInput
+          class="w-full"
+          required
+          [value]="form().address"
+          (input)="update('address', $any($event.target).value)"
         />
       </hlm-field>
       <section class="md:col-span-3 space-y-3">
@@ -157,7 +168,7 @@
     <input
       hlmInput
       class="w-full sm:w-80"
-      placeholder="جست‌وجو: نام، کد، نام کاربری…"
+      placeholder="جست‌وجو: نام، کد، شهر، نام کاربری…"
       [value]="query()"
       (input)="query.set($any($event.target).value)"
       (keyup.enter)="search()"
@@ -174,6 +185,7 @@
               <th hlmTh>نام</th>
               <th hlmTh>کد QR</th>
               <th hlmTh>دسته</th>
+              <th hlmTh>شهر</th>
               <th hlmTh>نام کاربری</th>
               <th hlmTh>کیف‌پول‌ها</th>
               <th hlmTh>تعداد خرید</th>
@@ -192,6 +204,7 @@
               <td hlmTd class="font-medium">{{ row.name }}</td>
               <td hlmTd dir="ltr">{{ row.code }}</td>
               <td hlmTd>{{ row.category ?? '—' }}</td>
+              <td hlmTd>{{ row.city ?? '—' }}</td>
               <td hlmTd dir="ltr">{{ row.username }}</td>
               <td hlmTd>{{ fa(row.walletCount) }}</td>
               <td hlmTd>{{ fa(row.paymentCount) }}</td>
@@ -271,7 +284,7 @@
 
             @if (editingId() === row.id) {
             <tr hlmTr>
-              <td hlmTd colspan="11">
+              <td hlmTd colspan="12">
                 <div
                   class="bg-muted/40 grid gap-4 rounded-md p-4 md:grid-cols-4"
                 >
@@ -318,6 +331,17 @@
                     />
                   </hlm-field>
                   <hlm-field>
+                    <label hlmFieldLabel for="fld-edit-city">شهر</label>
+                    <input
+                      id="fld-edit-city"
+                      hlmInput
+                      class="w-full"
+                      placeholder="مثلاً سیرجان، تهران…"
+                      [value]="editForm().city"
+                      (input)="updateEdit('city', $any($event.target).value)"
+                    />
+                  </hlm-field>
+                  <hlm-field class="md:col-span-2">
                     <label hlmFieldLabel for="fld-11">نشانی</label>
                     <input
                       id="fld-11"
@@ -392,7 +416,7 @@
             </tr>
             } } @empty {
             <tr hlmTr>
-              <td hlmTd colspan="11" class="text-muted-foreground text-center">
+              <td hlmTd colspan="12" class="text-muted-foreground text-center">
                 {{ loading() ? 'در حال بارگذاری…' : 'فروشگاهی پیدا نشد.' }}
               </td>
             </tr>

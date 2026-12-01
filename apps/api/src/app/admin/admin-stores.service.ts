@@ -19,10 +19,12 @@ export class AdminStoresService {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 25;
     const q = query.q?.trim();
+    const city = query.city?.trim();
 
     const where = {
       deletedAt: null,
       ...(query.active ? { isActive: query.active === 'true' } : {}),
+      ...(city ? { city: { equals: city, mode: 'insensitive' as const } } : {}),
       ...(q
         ? {
             OR: [
@@ -30,6 +32,7 @@ export class AdminStoresService {
               { code: { contains: q, mode: 'insensitive' as const } },
               { username: { contains: q, mode: 'insensitive' as const } },
               { category: { contains: q, mode: 'insensitive' as const } },
+              { city: { contains: q, mode: 'insensitive' as const } },
             ],
           }
         : {}),
@@ -65,6 +68,7 @@ export class AdminStoresService {
         code: store.code,
         category: store.category,
         phone: store.phone,
+        city: store.city,
         address: store.address,
         logoUrl: store.logoUrl,
         latitude: store.latitude === null ? null : Number(store.latitude),
@@ -103,6 +107,7 @@ export class AdminStoresService {
         code: dto.code ?? (await this.uniqueCode()),
         category: dto.category || null,
         phone: dto.phone,
+        city: dto.city?.trim() || null,
         address: dto.address,
         logoUrl: dto.logoUrl || null,
         latitude: dto.latitude,
@@ -139,6 +144,7 @@ export class AdminStoresService {
           ? { category: dto.category || null }
           : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone || null } : {}),
+        ...(dto.city !== undefined ? { city: dto.city?.trim() || null } : {}),
         ...(dto.address !== undefined ? { address: dto.address || null } : {}),
         ...(dto.logoUrl !== undefined ? { logoUrl: dto.logoUrl || null } : {}),
         ...(dto.latitude !== undefined ? { latitude: dto.latitude } : {}),
@@ -200,6 +206,7 @@ export class AdminStoresService {
       code: store.code,
       category: store.category,
       phone: store.phone,
+      city: store.city,
       address: store.address,
       logoUrl: store.logoUrl,
       latitude: store.latitude === null ? null : Number(store.latitude),

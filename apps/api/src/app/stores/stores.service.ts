@@ -47,6 +47,7 @@ export class StoresService {
             code: store.code,
             name: store.name,
             category: store.category,
+            city: store.city,
             address: store.address,
             phone: store.phone,
             logoUrl: store.logoUrl,

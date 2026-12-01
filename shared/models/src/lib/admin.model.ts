@@ -184,6 +184,7 @@ export interface AdminStoreRow {
   code: string;
   category: string | null;
   phone: string | null;
+  city: string | null;
   address: string | null;
   logoUrl: string | null;
   latitude: number | null;
@@ -206,6 +207,7 @@ export interface CreateStoreInput {
   code?: string;
   category?: string;
   phone: string;
+  city?: string;
   address: string;
   logoUrl?: string;
   latitude?: number;

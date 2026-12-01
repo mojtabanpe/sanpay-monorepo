@@ -46,6 +46,7 @@ import { HlmFieldImports } from '@sanpay/ui/field';
 import { HlmToggleGroupImports } from '@sanpay/ui/toggle-group';
 import { HlmDatePickerImports } from '@sanpay/ui/date-picker';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
+import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { HlmSliderImports } from '@sanpay/ui/slider';
 import { HlmSwitchImports } from '@sanpay/ui/switch';
 import { toLatinDigits } from '@sanpay/forms';
@@ -54,6 +55,7 @@ import { FlightsService } from '../data-access/flights.service';
 import { TourismService } from '../data-access/tourism.service';
 import { AirportPicker, airportShortName } from '../ui/airport-picker';
 import { CountryPicker } from '../ui/country-picker';
+import { TravelerBook } from '../ui/traveler-book';
 import {
   addDays,
   faNumber,
@@ -101,9 +103,11 @@ import {
     HlmFieldImports,
     AirportPicker,
     CountryPicker,
+    TravelerBook,
     HlmToggleGroupImports,
     HlmDatePickerImports,
     HlmBadgeImports,
+    HlmSheetImports,
     HlmSliderImports,
     HlmSwitchImports,
     FilterSheet,
@@ -146,11 +150,7 @@ export class FlightsPage {
   protected readonly searched = signal(false);
   protected readonly receipt = signal<FlightBookingReceipt | null>(null);
   protected readonly passengers = signal<FlightPassenger[]>([]);
-  protected readonly travelersLoading = signal(true);
-  protected readonly previousTravelers = signal<PreviousTraveler[]>([]);
-  protected readonly selectedTravelers = signal<Record<number, string | null>>(
-    {},
-  );
+  protected readonly travelerPickerIndex = signal<number | null>(null);
   /**
    * پارامترهای جست‌وجو در query string هم می‌نشینند تا back/refresh همان
    * نتیجه را برگرداند.
@@ -325,7 +325,6 @@ export class FlightsPage {
   constructor() {
     void this.loadAirports();
     void this.loadBookings();
-    void this.loadPreviousTravelers();
     const timer = setInterval(() => {
       if (
         this.bookings().some(
@@ -475,7 +474,7 @@ export class FlightsPage {
           ),
         ),
       );
-      this.selectedTravelers.set({});
+      this.travelerPickerIndex.set(null);
     } catch (error) {
       this.error.set(this.message(error));
     } finally {
@@ -493,10 +492,6 @@ export class FlightsPage {
     this.passengers.update((items) =>
       items.map((p, i) => (i === index ? { ...p, [key]: value } : p)),
     );
-    this.selectedTravelers.update((selected) => ({
-      ...selected,
-      [index]: null,
-    }));
   }
   // شیء تاریخ باید برای یک رشته ثابت بماند: date-picker با هر شیء تازه
   // (linkedSignal روی [date]) ماه/سالی را که از dropdown انتخاب شده پاک می‌کند.
@@ -542,14 +537,21 @@ export class FlightsPage {
     );
   }
 
-  protected selectPrevious(index: number, traveler: PreviousTraveler): void {
-    this.fillPassenger(index, traveler, traveler.nationalCode);
+  protected openTravelerPicker(index: number): void {
+    this.travelerPickerIndex.set(index);
   }
-  private fillPassenger(
-    index: number,
-    traveler: PreviousTraveler,
-    key: string,
-  ): void {
+  protected onTravelerPickerState(state: string): void {
+    if (state === 'closed') {
+      this.travelerPickerIndex.set(null);
+    }
+  }
+  protected pickTraveler(traveler: PreviousTraveler): void {
+    const index = this.travelerPickerIndex();
+    if (index === null) return;
+    this.fillPassenger(index, traveler);
+    this.travelerPickerIndex.set(null);
+  }
+  private fillPassenger(index: number, traveler: PreviousTraveler): void {
     this.passengers.update((items) =>
       items.map((passenger, i) =>
         i === index
@@ -579,20 +581,6 @@ export class FlightsPage {
           : passenger,
       ),
     );
-    this.selectedTravelers.update((selected) => ({
-      ...selected,
-      [index]: key,
-    }));
-  }
-  private async loadPreviousTravelers(): Promise<void> {
-    try {
-      const travelers = await firstValueFrom(this.tourism.previousTravelers());
-      this.previousTravelers.set(travelers);
-    } catch {
-      this.previousTravelers.set([]);
-    } finally {
-      this.travelersLoading.set(false);
-    }
   }
   protected needsPassport(p: FlightPassenger): boolean {
     return !!(

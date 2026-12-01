@@ -21,7 +21,7 @@
         hlmInputGroupInput
         type="search"
         aria-label="جست‌وجوی فروشگاه"
-        placeholder="نام فروشگاه، دسته‌بندی یا کد"
+        placeholder="نام فروشگاه، شهر، دسته‌بندی یا کد"
         [value]="query()"
         (input)="query.set($any($event.target).value)"
       />
@@ -83,6 +83,42 @@
       </hlm-toggle-group>
     </div>
     }
+
+    <!-- فیلتر بر اساس شهر -->
+    @if (cityOptions().length > 0) {
+    <div
+      class="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <hlm-toggle-group
+        type="single"
+        [spacing]="2"
+        [value]="cityFilter()"
+        (valueChange)="cityFilter.set($any($event) ?? '')"
+        aria-label="فیلتر بر اساس شهر"
+        class="w-max flex-nowrap justify-start"
+      >
+        <button
+          hlmToggleGroupItem
+          value=""
+          size="sm"
+          class="shrink-0 whitespace-nowrap"
+        >
+          <ng-icon name="lucideMapPin" class="size-3.5" />
+          همهٔ شهرها
+        </button>
+        @for (city of cityOptions(); track city) {
+        <button
+          hlmToggleGroupItem
+          [value]="city"
+          size="sm"
+          class="shrink-0 whitespace-nowrap"
+        >
+          {{ city }}
+        </button>
+        }
+      </hlm-toggle-group>
+    </div>
+    }
   </div>
 
   <!-- بارگذاری -->
@@ -137,12 +173,11 @@
         }
         <div class="min-w-0 flex-1 leading-tight">
           <h2 class="truncate text-[15px] font-bold">{{ store.name }}</h2>
+          @if (storeSubtitle(store); as subtitle) {
           <p class="text-muted-foreground mt-0.5 truncate text-[11px]">
-            @if (store.category) { {{ store.category }} } @if (store.category &&
-            store.address) {
-            <!-- «،» و نه «•» — نقطه‌گلوله کنار رقم فارسی مثل صفر خوانده می‌شود -->
-            ، } @if (store.address) { {{ store.address }} }
+            {{ subtitle }}
           </p>
+          }
           @if (store.phone) {
           <a
             class="text-primary mt-1 inline-block text-[11px]"

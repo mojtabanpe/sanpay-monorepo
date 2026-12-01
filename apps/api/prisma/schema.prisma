@@ -218,6 +218,7 @@ model Store {
   /// دسته‌بندی (آجیل، میوه، پروتئین، عینک، …)
   category            String?
   phone               String?
+  city                String?
   address             String?
   deletedAt           DateTime?
   logoUrl             String?

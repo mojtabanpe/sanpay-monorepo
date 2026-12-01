@@ -490,58 +490,19 @@
       @for (p of passengers(); track $index; let i = $index) {
       <section hlmCard>
         <div hlmCardContent class="flex flex-col gap-4 pt-6">
-          <h3 class="font-semibold">
-            مسافر {{ number(i + 1) }} — {{ ageLabel(p.type) }}
-          </h3>
-          <div
-            class="flex flex-col gap-2"
-            [attr.aria-labelledby]="'flight-traveler-picker-' + i"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <p
-                [id]="'flight-traveler-picker-' + i"
-                class="text-muted-foreground text-xs"
-              >
-                انتخاب سریع مشخصات
-              </p>
-              <a
-                routerLink="/profile/travelers"
-                class="text-primary text-xs font-medium hover:underline"
-              >
-                مدیریت لیست مسافران
-              </a>
-            </div>
-            <div class="flex gap-2 overflow-x-auto pb-1">
-              @for (traveler of previousTravelers(); track
-              traveler.nationalCode) {
-              <button
-                type="button"
-                class="min-h-11 shrink-0 rounded-md border px-4 text-right transition-colors"
-                [class]="selectedTravelers()[i] === traveler.nationalCode ? 'border-primary bg-secondary text-primary' : 'border-border bg-background'"
-                [attr.aria-pressed]="selectedTravelers()[i] === traveler.nationalCode"
-                (click)="selectPrevious(i, traveler)"
-              >
-                <span class="block text-sm font-medium">
-                  {{ travelerLabel(traveler) }}
-                </span>
-                <span
-                  class="text-muted-foreground block text-[0.65rem]"
-                  dir="ltr"
-                >
-                  {{ traveler.nationalCode }}
-                </span>
-              </button>
-              }
-            </div>
-            @if (travelersLoading()) {
-            <p class="text-muted-foreground text-xs" role="status">
-              در حال دریافت مسافران قبلی…
-            </p>
-            } @else if (previousTravelers().length === 0) {
-            <p class="text-muted-foreground text-xs">
-              هنوز مسافر قبلی دیگری ثبت نشده است.
-            </p>
-            }
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold">
+              مسافر {{ number(i + 1) }} — {{ ageLabel(p.type) }}
+            </h3>
+            <button
+              type="button"
+              hlmBtn
+              variant="outline"
+              size="sm"
+              (click)="openTravelerPicker(i)"
+            >
+              مدیریت لیست مسافران
+            </button>
           </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <hlm-field
@@ -903,3 +864,30 @@
   </tourism-filter-group>
   }
 </ng-template>
+
+<hlm-sheet
+  side="bottom"
+  closeOnOutsidePointerEvents
+  [state]="travelerPickerIndex() !== null ? 'open' : 'closed'"
+  (stateChanged)="onTravelerPickerState($event)"
+>
+  <hlm-sheet-content
+    *hlmSheetPortal
+    class="flex max-h-[85dvh] flex-col rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+  >
+    <div hlmSheetHeader>
+      <h2 hlmSheetTitle>مدیریت لیست مسافران</h2>
+      <p hlmSheetDescription>
+        مسافر مورد نظر را انتخاب کنید یا لیست مسافران را ویرایش نمایید
+      </p>
+    </div>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      @if (travelerPickerIndex() !== null) {
+        <tourism-traveler-book
+          [selectable]="true"
+          (selected)="pickTraveler($event)"
+        />
+      }
+    </div>
+  </hlm-sheet-content>
+</hlm-sheet>
