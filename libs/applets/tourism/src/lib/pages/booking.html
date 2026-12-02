@@ -60,26 +60,15 @@
       <div hlmCardContent class="flex flex-col gap-3 pt-6">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-bold">مشخصات مسافر</h2>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              hlmBtn
-              [variant]="selectedTraveler() === 'self' ? 'secondary' : 'outline'"
-              size="sm"
-              (click)="selectSelf()"
-            >
-              خودم
-            </button>
-            <button
-              type="button"
-              hlmBtn
-              variant="outline"
-              size="sm"
-              (click)="openTravelerPicker()"
-            >
-              مدیریت لیست مسافران
-            </button>
-          </div>
+          <button
+            type="button"
+            hlmBtn
+            variant="outline"
+            size="sm"
+            (click)="openTravelerPicker()"
+          >
+            مدیریت لیست مسافران
+          </button>
         </div>
 
         <hlm-field-group>

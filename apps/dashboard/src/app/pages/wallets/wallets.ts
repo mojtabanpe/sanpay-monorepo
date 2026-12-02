@@ -368,9 +368,10 @@ export class WalletsPage {
       name: form.name.trim(),
       companyId: form.companyId,
       kind: form.kind,
-      description: form.description.trim() || undefined,
+      // رشتهٔ خالی باید ارسال شود تا در ویرایش، مقدار قبلی در سرور به null پاک شود
+      description: form.description.trim(),
       imageUrl: form.imageUrl,
-      icon: form.icon.trim() || undefined,
+      icon: form.icon.trim(),
       // خالی = نامحدود؛ `null` صریح لازم است تا در ویرایش، سقف قبلی پاک شود
       defaultCap: form.defaultCap.trim() ? parseAmount(form.defaultCap) : null,
       storeIds: form.kind === 'TOURISM' ? [] : form.storeIds,

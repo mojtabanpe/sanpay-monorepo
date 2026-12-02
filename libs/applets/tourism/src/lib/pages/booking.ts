@@ -9,7 +9,6 @@ import {
   submit,
 } from '@angular/forms/signals';
 import { ActivatedRoute, Router } from '@angular/router';
-import { AuthService } from '@sanpay/applets/auth';
 import { SanpayDatePickerWidth } from '@sanpay/dates';
 import {
   BookingQuote,
@@ -69,7 +68,6 @@ function persianOnly(value: string | undefined): string {
 })
 export class BookingPage {
   private readonly tourism = inject(TourismService);
-  private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -77,7 +75,6 @@ export class BookingPage {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly previousTravelers = signal<PreviousTraveler[]>([]);
   protected readonly selectedTraveler = signal<string | null>(null);
   protected readonly travelerPickerOpen = signal(false);
 
@@ -163,41 +160,6 @@ export class BookingPage {
 
   constructor() {
     void this.load();
-    void this.loadPreviousTravelers();
-  }
-
-  /** «خودم» جدا دکمه دارد؛ کد ملی خود کارمند دوباره در فهرست نمی‌آید */
-  protected readonly otherTravelers = computed(() => {
-    const own = this.auth.profile()?.nationalCode;
-    return this.previousTravelers().filter((t) => t.nationalCode !== own);
-  });
-
-  /** نام فارسی یا خالی — هتل هرگز نام انگلیسی را در فیلد «نام» پیشنهاد نمی‌دهد */
-  protected persianName(traveler: PreviousTraveler): string {
-    return [persianOnly(traveler.firstName), persianOnly(traveler.lastName)]
-      .filter(Boolean)
-      .join(' ');
-  }
-
-  protected selectSelf(): void {
-    const profile = this.auth.profile();
-    if (!profile) return;
-    this.fillTraveler(
-      {
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        nationalCode: profile.nationalCode,
-        mobile: profile.phone ?? '',
-        birthdate:
-          profile.birthDate ??
-          this.saved(profile.nationalCode)?.birthdate ??
-          '',
-        // نام انگلیسیِ خود کارمند اگر قبلاً در رزروی ثبت شده باشد
-        firstNameEn: this.saved(profile.nationalCode)?.firstNameEn,
-        lastNameEn: this.saved(profile.nationalCode)?.lastNameEn,
-      },
-      'self',
-    );
   }
 
   protected openTravelerPicker(): void {
@@ -251,22 +213,6 @@ export class BookingPage {
     } finally {
       this.loading.set(false);
     }
-  }
-
-  private async loadPreviousTravelers(): Promise<void> {
-    try {
-      const travelers = await firstValueFrom(this.tourism.previousTravelers());
-      this.previousTravelers.set(travelers);
-    } catch {
-      // اختلال این فهرست نباید جلوی رزرو یا ورود دستی مشخصات را بگیرد.
-      this.previousTravelers.set([]);
-    }
-  }
-
-  private saved(nationalCode: string): PreviousTraveler | undefined {
-    return this.previousTravelers().find(
-      (t) => t.nationalCode === nationalCode,
-    );
   }
 
   private fillTraveler(traveler: HotelBookingGuest, key: string): void {

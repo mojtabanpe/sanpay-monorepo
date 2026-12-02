@@ -46,6 +46,7 @@ type BeneficiaryType = Group['type'];
 @Injectable()
 export class SettlementsService {
   private readonly logger = new Logger(SettlementsService.name);
+  private reconciling = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -69,15 +70,26 @@ export class SettlementsService {
     await this.runWithKey(this.tehranDateKey(), types);
   }
 
-  /** وضعیت انتقال‌ها ناهمگام است؛ تا نهایی‌شدن هر ۱۵ دقیقه تطبیق می‌دهیم. */
-  @Cron('*/15 * * * *')
+  /**
+   * وضعیت انتقال‌ها ناهمگام است؛ هر دقیقه دسته‌های باز (چه خودکار و چه دستی)
+   * تطبیق داده می‌شوند تا مدیر نیاز به کلیک دستی «استعلام وضعیت» نداشته باشد.
+   */
+  @Cron('* * * * *')
   async scheduledReconciliation() {
-    tomanLog('settlement.poll_schedule', {
-      source: 'cron',
-      enabled: this.enabled(),
-    });
-    if (!this.enabled()) return;
-    await this.reconcileOpenBatches();
+    if (this.reconciling) return;
+    this.reconciling = true;
+    try {
+      const result = await this.reconcileOpenBatches();
+      if (result.checked > 0) {
+        tomanLog('settlement.poll_schedule', {
+          source: 'cron',
+          enabled: this.enabled(),
+          count: result.checked,
+        });
+      }
+    } finally {
+      this.reconciling = false;
+    }
   }
 
   async runNow() {

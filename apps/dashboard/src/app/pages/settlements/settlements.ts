@@ -3,7 +3,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert } from '@ng-icons/lucide';
 import { HlmPopoverImports } from '@sanpay/ui/popover';
 import { HlmTooltip } from '@sanpay/ui/tooltip';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { SanpayDatePickerWidth, isoToJalali, jalaliToIso } from '@sanpay/dates';
 import { HlmAlertImports } from '@sanpay/ui/alert';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
@@ -53,6 +53,8 @@ import { fa, jalaliTime, toman } from '../../core/format';
 export class Settlements {
   private readonly api = inject(AdminApiService);
   private readonly auth = inject(AdminAuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  private polling = false;
 
   protected readonly rows = signal<SettlementItemRow[]>([]);
   protected readonly total = signal(0);
@@ -138,6 +140,51 @@ export class Settlements {
 
   constructor() {
     void this.load();
+    const timer = setInterval(() => void this.pollOpen(), 15_000);
+    this.destroyRef.onDestroy(() => clearInterval(timer));
+  }
+
+  private hasOpenRows(): boolean {
+    return this.rows().some(
+      (row) =>
+        this.inquirable(row) ||
+        row.status === 'CREATED' ||
+        row.batch.status === 'BUILDING',
+    );
+  }
+
+  private async pollOpen(): Promise<void> {
+    if (
+      this.polling ||
+      this.loading() ||
+      (typeof document !== 'undefined' && document.hidden) ||
+      !this.hasOpenRows()
+    ) {
+      return;
+    }
+    this.polling = true;
+    try {
+      const [result, stores] = await Promise.all([
+        this.api.settlementItems({
+          q: this.query().trim() || undefined,
+          status: this.status() || undefined,
+          beneficiaryType: this.beneficiaryType() || undefined,
+          from: this.from() ?? undefined,
+          to: this.to() ?? undefined,
+          page: this.page(),
+          pageSize: this.pageSize,
+        }),
+        this.canWrite() ? this.api.settlementStores() : Promise.resolve([]),
+      ]);
+      this.rows.set(result.items);
+      this.total.set(result.total);
+      this.sumAmount.set(result.sumAmount);
+      this.stores.set(stores);
+    } catch {
+      // خطای موقت تازه‌سازی پس‌زمینه مزاحم کار مدیر نمی‌شود
+    } finally {
+      this.polling = false;
+    }
   }
 
   protected async load(): Promise<void> {

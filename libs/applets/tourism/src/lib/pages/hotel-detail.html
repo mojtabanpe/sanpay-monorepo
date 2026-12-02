@@ -279,7 +279,7 @@
         <p hlmCardDescription>مراکز مهم و دیدنی اطراف هتل</p>
       </div>
       <div hlmCardContent class="flex flex-col gap-3">
-        @for (place of nearPlacesPreview(); track place.title) {
+        @for (place of nearPlacesPreview(); track $index) {
         <div class="flex min-h-11 items-center gap-3 text-xs">
           <div
             class="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-xl"
@@ -465,7 +465,7 @@
       </div>
       <div class="overscroll-contain overflow-y-auto px-4 pb-4">
         <div class="flex flex-col gap-2">
-          @for (place of h.nearPlaces; track place.title) {
+          @for (place of h.nearPlaces; track $index) {
           <div
             class="bg-muted flex min-h-14 items-center gap-3 rounded-xl px-3 py-2"
           >
