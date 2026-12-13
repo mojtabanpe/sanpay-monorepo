@@ -100,13 +100,25 @@ interface PaymentGateway {
 - هر `GatewayPayment` کلید درگاهش را نگه می‌دارد؛ verify/inquire/refund همیشه از **همان** درگاه انجام
   می‌شود، حتی اگر بعداً برای پرداخت تازه غیرفعال شده باشد.
 - callback: `POST /api/upg/callback/:gateway` — هر درگاه مسیر خودش را دارد.
+- **دو دامنهٔ اپ کارمند (production):** `sanpayco.com` و `sanpai.ir` هر دو مجازند. هنگام شروع
+  خرید (رزرو هتل/پرواز، پرداخت فروشگاه، یا اولین `pay` روی intent) API فقط `Host` /
+  `X-Forwarded-Host` درخواست را با فهرست `EMPLOYEE_HOSTS` می‌سنجد و همان را روی `PaymentIntent.publicOrigin`
+  ذخیره می‌کند (فقط هدر `Host` که nginx از `$host` می‌فرستد — نه `X-Forwarded-Host` /
+  `X-Forwarded-Proto` دلخواه؛ خارج از localhost همیشه `https`؛ `www.*` به apex مثل
+  `sanpayco.com` نگاشت می‌شود). callback تومان و هدایت به `/upg/:id/result` همان دامنه می‌ماند.
+  `UPG_PUBLIC_URL` فقط **پیش‌فرض** است (intentهای قدیمی، dev، صفحهٔ mock). روی سرور هر دو
+  آدرس callback زیر باید نزد تومن ثبت شوند:
+  `https://sanpayco.com/api/upg/callback/toman` و `https://sanpai.ir/api/upg/callback/toman`.
 - پیکربندی ابتدا از env (مثل `GDS_MODE`)، بعداً از صفحهٔ تنظیمات داشبورد:
   ```
   UPG_GATEWAYS="toman"          # ترتیب = اولویت؛ مثلاً "toman,jibit"
   UPG_STRATEGY="priority"       # یا weighted
   UPG_WEIGHTS="toman:70,jibit:30"
+  EMPLOYEE_HOSTS="sanpayco.com www.sanpayco.com sanpai.ir www.sanpai.ir"  # همان فهرست gateway؛ روی API هم ست کنید
+  UPG_PUBLIC_URL="https://sanpai.ir"  # fallback وقتی publicOrigin روی intent خالی است
   TOMAN_IPG_MODE="mock"         # live فقط با ترمینال و دامنهٔ callback ثبت‌شده
   ```
+  متغیر جداگانهٔ `TOMAN_CALLBACK_URL` لازم نیست — callback از `publicOrigin` هر تراکنش ساخته می‌شود.
   هر چیزی جز `live` یعنی mock — یک صفحهٔ درگاه ساختگی با «موفق / ناموفق» برای کار بدون اینترنت ایران.
 
 ## بازگشت پول به کارت (پروفایل)

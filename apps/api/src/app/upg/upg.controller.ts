@@ -27,6 +27,10 @@ import { Request, Response } from 'express';
 import { JwtPayload } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CardRefundService } from './card-refund.service';
+import {
+  employeePublicOriginFromRequest,
+  isAllowedUpgCallbackUrl,
+} from './employee-public-url';
 import { GatewayRegistry } from './gateways/gateway.registry';
 import { UpgService } from './upg.service';
 
@@ -80,7 +84,9 @@ export class UpgController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpgPayDto,
   ) {
-    return this.upg.pay(request.user.sub, id, dto.lines);
+    return this.upg.pay(request.user.sub, id, dto.lines, {
+      publicOrigin: employeePublicOriginFromRequest(request),
+    });
   }
 
   @Post(':id/cancel')
@@ -209,10 +215,7 @@ export class UpgCallbackController {
     @Query('callback') callback: string,
     @Res() response: Response,
   ) {
-    if (
-      !this.gateways.isEnabled('mock') ||
-      !callback?.startsWith(`${this.upg.publicUrl}/`)
-    ) {
+    if (!this.gateways.isEnabled('mock') || !isAllowedUpgCallbackUrl(callback)) {
       throw new NotFoundException();
     }
     const field = (name: string, value: string) =>

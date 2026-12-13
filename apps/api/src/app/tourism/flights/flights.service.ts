@@ -230,6 +230,7 @@ export class FlightsService {
   async book(
     employeeId: string,
     input: FlightBookingInput,
+    options?: { publicOrigin?: string | null },
   ): Promise<UpgIntentCreated> {
     const existing = await this.prisma.flightBooking.findUnique({
       where: { quoteId: input.quoteId },
@@ -300,6 +301,7 @@ export class FlightsService {
             subtitle: `${offer.returning ? 'رفت و برگشت' : 'یک‌طرفه'} — ${travelers} مسافر`,
             amount: Number(quote.amount),
             allowedAllocationIds: allowed.map((allocation) => allocation.id),
+            publicOrigin: options?.publicOrigin ?? null,
           },
           tx,
         );

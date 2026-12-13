@@ -43,8 +43,14 @@ is merged into `master` once it is checked there. Both servers run the same
 code; everything that differs lives only in each server's `.env.production`:
 
 - the branch the deploy timer follows (`install-systemd.sh … staging`)
-- the gateway hostnames (`EMPLOYEE_HOSTS`, `ADMIN_HOSTS`, `STORE_HOSTS`)
-- `UPG_PUBLIC_URL`, the employee-app address the payment gateway returns to
+- the gateway hostnames (`EMPLOYEE_HOSTS`, `ADMIN_HOSTS`, `STORE_HOSTS`) — set the same
+  `EMPLOYEE_HOSTS` on the **API** container too (via `.env.production`) so UPG can validate
+  which employee-app host started each purchase
+- `UPG_PUBLIC_URL`, fallback employee-app base URL when an intent has no stored `publicOrigin`
+  (local dev and old rows). Per-payment callbacks use the domain the user actually opened
+  (`sanpayco.com` or `sanpai.ir` in production); register both
+  `https://sanpayco.com/api/upg/callback/toman` and `https://sanpai.ir/api/upg/callback/toman`
+  with Toman. No separate `TOMAN_CALLBACK_URL` env is used.
 - provider modes and credentials (`GDS_MODE`, `GRS_MODE`, `TOMAN_IPG_MODE`, `SMS_MODE`, …)
 - on staging only, `UPG_ALLOW_MOCK=true` for the simulated gateways
 - on staging only, `TOURISM_PROVIDER_BOOKING=disabled`: hotel and flight search
