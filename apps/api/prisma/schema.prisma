@@ -750,6 +750,8 @@ model PaymentIntent {
   refundedAmount       BigInt               @default(0)
   /// پرداخت فروشگاهی که فروشنده با OTP آغاز کرده و کارمند باقی را با کارت می‌دهد
   merchantIntentId     String?              @unique
+  /// آدرس پایهٔ اپ کارمند هنگام شروع خرید، مثلاً https://sanpai.ir — برای callback درگاه
+  publicOrigin         String?
   expiresAt            DateTime
   completedAt          DateTime?
   createdAt            DateTime             @default(now())

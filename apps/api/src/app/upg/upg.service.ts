@@ -34,6 +34,11 @@ import {
   PaymentGateway,
 } from './gateways/payment-gateway';
 import { WELFARE_DEFINITION, ensurePersonalWallet } from './personal-wallet';
+import {
+  defaultUpgPublicUrl,
+  normalizeEmployeePublicOrigin,
+  publicUrlForIntent,
+} from './employee-public-url';
 import { CreateIntentInput, Tx, UpgError, UpgFulfiller } from './upg.types';
 
 import {
@@ -82,12 +87,9 @@ export class UpgService {
     this.fulfillers.set(fulfiller.purpose, fulfiller);
   }
 
-  /** آدرس عمومی اپ کارمند — callback درگاه و صفحهٔ نتیجه زیر همین دامنه‌اند */
+  /** پیش‌فرض آدرس عمومی — برای تنظیمات داشبورد و mock؛ هر intent می‌تواند دامنهٔ خودش را داشته باشد */
   get publicUrl(): string {
-    return (process.env.UPG_PUBLIC_URL || 'http://localhost:6200').replace(
-      /\/+$/,
-      '',
-    );
+    return defaultUpgPublicUrl();
   }
 
   // ─── ساخت و نمایش ────────────────────────────────────────────────────────
@@ -110,8 +112,30 @@ export class UpgService {
         allowedAllocationIds: input.allowedAllocationIds,
         storeId: input.storeId ?? null,
         merchantIntentId: input.merchantIntentId ?? null,
+        publicOrigin: normalizeEmployeePublicOrigin(input.publicOrigin),
         expiresAt: new Date(Date.now() + (input.ttlMs ?? DEFAULT_TTL_MS)),
       },
+    });
+  }
+
+  /**
+   * دامنهٔ مبدأ خرید را یک‌بار روی intent می‌نویسد — فقط اگر هنوز خالی باشد و
+   * Host درخواست در فهرست مجاز باشد.
+   */
+  async pinPublicOriginIfUnset(
+    employeeId: string,
+    intentId: string,
+    origin: string | null,
+  ): Promise<void> {
+    const normalized = normalizeEmployeePublicOrigin(origin);
+    if (!normalized) return;
+    await this.prisma.paymentIntent.updateMany({
+      where: {
+        id: intentId,
+        employeeId,
+        publicOrigin: null,
+      },
+      data: { publicOrigin: normalized },
     });
   }
 
@@ -130,7 +154,13 @@ export class UpgService {
     employeeId: string,
     intentId: string,
     lines: UpgLine[],
+    options?: { publicOrigin?: string | null },
   ): Promise<UpgPayResponse> {
+    await this.pinPublicOriginIfUnset(
+      employeeId,
+      intentId,
+      options?.publicOrigin ?? null,
+    );
     const intent = await this.owned(employeeId, intentId);
     this.assertOpen(intent);
 
@@ -222,6 +252,7 @@ export class UpgService {
       select: { phone: true },
     });
 
+    const baseUrl = publicUrlForIntent(intent);
     for (const gateway of this.gateways.candidates()) {
       const payment = await this.prisma.gatewayPayment.create({
         data: {
@@ -247,7 +278,7 @@ export class UpgService {
             gateway.create({
               amountRial: amount,
               trackerId: payment.trackerId,
-              callbackUrl: `${this.publicUrl}/api/upg/callback/${gateway.key}`,
+              callbackUrl: `${baseUrl}/api/upg/callback/${gateway.key}`,
               mobile: employee.phone,
             }),
         );
@@ -324,9 +355,8 @@ export class UpgService {
     gatewayKey: string,
     body: Record<string, unknown>,
   ): Promise<string> {
-    const home = `${this.publicUrl}/home`;
     const gateway = this.gateways.get(gatewayKey);
-    if (!gateway) return home;
+    if (!gateway) return `${defaultUpgPublicUrl()}/home`;
 
     const callback = gateway.parseCallback(body);
     tomanLog('payment.callback_received', {
@@ -351,12 +381,19 @@ export class UpgService {
         'warn',
       );
       this.logger.warn(`callback بدون پرداخت متناظر از ${gatewayKey}`);
-      return home;
+      return `${defaultUpgPublicUrl()}/home`;
     }
+    const intent = await this.prisma.paymentIntent.findUnique({
+      where: { id: payment.intentId },
+      select: { publicOrigin: true },
+    });
+    const baseUrl = publicUrlForIntent(intent ?? {});
+    const home = `${baseUrl}/home`;
+    if (!intent) return home;
     await withTomanTrace({ source: 'callback' }, () =>
       this.resolvePayment(gateway, payment, callback),
     );
-    return `${this.publicUrl}/upg/${payment.intentId}/result`;
+    return `${baseUrl}/upg/${payment.intentId}/result`;
   }
 
   /**

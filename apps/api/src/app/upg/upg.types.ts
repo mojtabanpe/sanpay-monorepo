@@ -43,6 +43,8 @@ export interface CreateIntentInput {
   allowedAllocationIds: string[];
   storeId?: string | null;
   merchantIntentId?: string | null;
+  /** دامنهٔ مجاز اپ کارمند هنگام ساخت intent — از Host درخواست، نه از بدنه */
+  publicOrigin?: string | null;
   /** مهلت پرداخت؛ پیش‌فرض ۱۵ دقیقه */
   ttlMs?: number;
 }

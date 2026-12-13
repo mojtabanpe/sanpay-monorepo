@@ -12,6 +12,7 @@ import { Request } from 'express';
 import { JwtPayload } from '../../auth/auth.service';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { BookFlightDto, QuoteFlightDto, SearchFlightsDto } from './flights.dto';
+import { employeePublicOriginFromRequest } from '../../upg/employee-public-url';
 import { FlightsService } from './flights.service';
 
 @Controller('tourism/flights')
@@ -28,7 +29,9 @@ export class FlightsController {
     return this.flights.quote(employeeId(req), dto);
   }
   @Post('bookings') book(@Req() req: Request, @Body() dto: BookFlightDto) {
-    return this.flights.book(employeeId(req), dto);
+    return this.flights.book(employeeId(req), dto, {
+      publicOrigin: employeePublicOriginFromRequest(req),
+    });
   }
   @Get('bookings') bookings(@Req() req: Request) {
     return this.flights.myBookings(employeeId(req));

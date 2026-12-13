@@ -81,6 +81,7 @@ export class PaymentsService {
     employeeId: string,
     input: { storeCode: string; amount: number },
     merchantIntentId?: string,
+    publicOrigin?: string | null,
   ): Promise<PaymentIntent> {
     const store = await this.prisma.store.findUnique({
       where: { code: input.storeCode.trim().toUpperCase() },
@@ -116,6 +117,7 @@ export class PaymentsService {
       amount: input.amount,
       allowedAllocationIds: allocations.map((allocation) => allocation.id),
       merchantIntentId,
+      publicOrigin: publicOrigin ?? null,
     });
   }
 

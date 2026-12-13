@@ -12,6 +12,7 @@ import { JwtPayload } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UpgIntentCreated } from '@sanpay/models';
 import { StartPaymentDto } from './dto/create-payment.dto';
+import { employeePublicOriginFromRequest } from '../upg/employee-public-url';
 import { PaymentsService } from './payments.service';
 
 @Controller()
@@ -34,7 +35,12 @@ export class PaymentsController {
     @Req() request: Request & { user: JwtPayload },
     @Body() dto: StartPaymentDto,
   ): Promise<UpgIntentCreated> {
-    const intent = await this.payments.startPayment(request.user.sub, dto);
+    const intent = await this.payments.startPayment(
+      request.user.sub,
+      dto,
+      undefined,
+      employeePublicOriginFromRequest(request),
+    );
     return { intentId: intent.id };
   }
 }

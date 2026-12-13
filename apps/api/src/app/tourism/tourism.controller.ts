@@ -34,6 +34,7 @@ import {
   SaveTravelerDto,
   SearchHotelsDto,
 } from './dto/tourism.dto';
+import { employeePublicOriginFromRequest } from '../upg/employee-public-url';
 import { TourismService } from './tourism.service';
 
 @Controller('tourism')
@@ -93,7 +94,9 @@ export class TourismController {
     @Req() request: Request,
     @Body() dto: CreateBookingDto,
   ): Promise<UpgIntentCreated> {
-    return this.tourism.book(employeeId(request), dto);
+    return this.tourism.book(employeeId(request), dto, {
+      publicOrigin: employeePublicOriginFromRequest(request),
+    });
   }
 
   @Get('bookings')

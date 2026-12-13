@@ -274,6 +274,7 @@ export class TourismService {
   async book(
     employeeId: string,
     dto: CreateBookingDto,
+    options?: { publicOrigin?: string | null },
   ): Promise<UpgIntentCreated> {
     this.assertFutureDate(dto.checkin);
 
@@ -333,6 +334,7 @@ export class TourismService {
           subtitle: `${quote.room.roomType} — ${quote.nights} شب`,
           amount: quote.amount,
           allowedAllocationIds: allowed.map((allocation) => allocation.id),
+          publicOrigin: options?.publicOrigin ?? null,
         },
         tx,
       );
