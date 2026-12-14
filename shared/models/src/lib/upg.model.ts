@@ -124,7 +124,85 @@ export interface CardRefundSummary {
   refunds: CardRefundItem[];
 }
 
+/** یا `amount` (ریال)، یا `all: true` = کل ماندهٔ قابل واریز که سرور حساب می‌کند */
 export interface CardRefundInput {
   /** ریال */
+  amount?: number;
+  all?: true;
+}
+
+/** پیش‌نمایش «واریز وجه به کارت بانکی» — چه مبلغی به کدام کارت */
+export interface CardRefundPreview {
+  /** ماندهٔ پرداخت‌های کارتی (ریال) */
+  balance: number;
+  /** مبلغی که با «واریز کل مبلغ» برمی‌گردد (ریال) */
   amount: number;
+  cards: { maskedCard: string | null; amount: number }[];
+}
+
+/** گروه وضعیت برای فهرست واریزها در داشبورد */
+export type CardPayoutState =
+  'IN_PROGRESS' | 'SUCCEEDED' | 'CREDITED_BACK' | 'NEEDS_REVIEW';
+
+export const CARD_PAYOUT_STATE_LABELS: Record<CardPayoutState, string> = {
+  IN_PROGRESS: 'در جریان',
+  SUCCEEDED: 'واریز شد',
+  CREDITED_BACK: 'ناموفق و برگشته به مانده',
+  NEEDS_REVIEW: 'نیاز به بررسی',
+};
+
+export function cardPayoutState(status: CardRefundStatus): CardPayoutState {
+  switch (status) {
+    case 'SUCCEEDED':
+      return 'SUCCEEDED';
+    case 'FAILED':
+    case 'DENIED':
+      return 'CREDITED_BACK';
+    case 'UNKNOWN':
+      return 'NEEDS_REVIEW';
+    default:
+      return 'IN_PROGRESS';
+  }
+}
+
+/** یک ردیف فهرست «واریز به کارت» داشبورد (هر ردیف = سهم یک کارت) */
+export interface AdminCardPayout {
+  id: string;
+  employee: { id: string; name: string; nationalCode: string };
+  /** ریال */
+  amount: number;
+  maskedCard: string | null;
+  status: CardRefundStatus;
+  state: CardPayoutState;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface AdminCardPayoutPage {
+  items: AdminCardPayout[];
+  total: number;
+  /** جمع مبلغ همهٔ ردیف‌های فیلترشده (ریال) */
+  sumAmount: number;
+}
+
+/** یک تراکنش کیف شخصی در داشبورد (فقط خواندن) */
+export interface AdminPersonalTransaction {
+  id: string;
+  employee: { id: string; name: string; nationalCode: string };
+  type: 'PURCHASE' | 'REFUND' | 'ADJUSTMENT' | 'TOPUP' | 'WITHDRAWAL';
+  typeLabel: string;
+  direction: 'credit' | 'debit';
+  /** ریال */
+  amount: number;
+  note: string | null;
+  storeName: string | null;
+  intentId: string | null;
+  gatewayPaymentId: string | null;
+  gatewayRefundId: string | null;
+  createdAt: string;
+}
+
+export interface AdminPersonalTransactionPage {
+  items: AdminPersonalTransaction[];
+  total: number;
 }

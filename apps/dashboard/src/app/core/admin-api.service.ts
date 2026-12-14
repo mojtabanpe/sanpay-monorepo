@@ -7,6 +7,8 @@ import {
   AdminBookingRow,
   HotelRefundPreview,
   HotelRefundResult,
+  AdminCardPayoutPage,
+  AdminPersonalTransactionPage,
   AdminFlightBookingRow,
   AdminTourismSplitReport,
   AdminPaymentPage,
@@ -471,6 +473,18 @@ export class AdminApiService {
 
   upgReviewQueue() {
     return this.get<AdminUpgReviewQueue>('/api/admin/upg/review-queue');
+  }
+
+  /** «واریز به کارت بانکی» — فقط خواندن */
+  cardPayouts(query: Query = {}) {
+    return this.get<AdminCardPayoutPage>('/api/admin/card-payouts', query);
+  }
+
+  personalTransactions(query: Query = {}) {
+    return this.get<AdminPersonalTransactionPage>(
+      '/api/admin/card-payouts/personal-transactions',
+      query,
+    );
   }
 
   upgReviewCount() {

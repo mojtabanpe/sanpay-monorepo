@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AdminJwtGuard } from '../admin/admin-jwt.guard';
 import { AuthModule } from '../auth/auth.module';
+import {
+  CardPayoutAdminController,
+  CardPayoutAdminService,
+} from './admin/card-payouts';
 import { UpgAdminController } from './admin/upg-admin.controller';
 import { UpgAdminService } from './admin/upg-admin.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -24,12 +28,14 @@ import { UpgService } from './upg.service';
     UpgCardRefundController,
     UpgCallbackController,
     UpgAdminController,
+    CardPayoutAdminController,
   ],
   providers: [
     UpgService,
     CardRefundService,
     GatewayRegistry,
     UpgAdminService,
+    CardPayoutAdminService,
     JwtAuthGuard,
     AdminJwtGuard,
   ],

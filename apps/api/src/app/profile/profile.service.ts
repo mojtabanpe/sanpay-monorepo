@@ -4,7 +4,10 @@ import {
   ProfileSummary,
   WalletTransactionPage,
 } from '@sanpay/models';
-import { WELFARE_DEFINITION } from '../upg/personal-wallet';
+import {
+  PERSONAL_WALLET_LABEL,
+  WELFARE_DEFINITION,
+} from '../upg/personal-wallet';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -49,11 +52,16 @@ export class ProfileService {
   async walletTransactions(
     employeeId: string,
     cursor?: string,
+    /** `personal` = تاریخچهٔ کیف شخصی (شارژ از کارت، خرید، واریز به کارت، برگشت) */
+    wallet: 'welfare' | 'personal' = 'welfare',
   ): Promise<WalletTransactionPage> {
     const rows = await this.prisma.transaction.findMany({
       where: {
         employeeId,
-        allocation: { definition: WELFARE_DEFINITION },
+        allocation: {
+          definition:
+            wallet === 'personal' ? { kind: 'PERSONAL' } : WELFARE_DEFINITION,
+        },
         // شارژ کیف‌پولی که حذف یا غیرفعال شده و کارمند هیچ‌وقت از آن خرج نکرده
         // برایش معنایی ندارد — فقط اعتباری را نشان می‌دهد که دیگر وجود ندارد.
         NOT: {
@@ -79,7 +87,10 @@ export class ProfileService {
     const items = rows.slice(0, 30).map((row) => ({
       id: row.id,
       allocationId: row.allocationId,
-      walletName: row.allocation.definition.name,
+      walletName:
+        wallet === 'personal'
+          ? PERSONAL_WALLET_LABEL
+          : row.allocation.definition.name,
       type: row.type,
       direction:
         row.type === 'TOPUP' || row.type === 'REFUND'

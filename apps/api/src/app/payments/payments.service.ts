@@ -8,7 +8,12 @@ import { randomInt } from 'node:crypto';
 import { PaymentIntent, Prisma } from '../../generated/prisma/client';
 import { SmsService } from '../auth/sms.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { WELFARE_DEFINITION } from '../upg/personal-wallet';
+import {
+  PERSONAL_WALLET_EXPIRY,
+  PERSONAL_WALLET_LABEL,
+  WELFARE_DEFINITION,
+  personalWithBalance,
+} from '../upg/personal-wallet';
 import { UpgService } from '../upg/upg.service';
 import { PaymentEventsService } from './payment-events.service';
 
@@ -61,6 +66,19 @@ export class PaymentsService {
         expiresAt: allocation.expiresAt.toISOString(),
       }))
       .filter((wallet) => wallet.max > 0);
+
+    // کیف شخصی در همهٔ فروشگاه‌ها و بعد از اعتبار رفاه (که انقضا دارد) خرج
+    // می‌شود — همان ترتیب «اول اعتبار» صفحهٔ UPG (`UpgService.sourcesFor`)
+    const personal = await personalWithBalance(this.prisma, employeeId);
+    if (personal) {
+      wallets.push({
+        allocationId: personal.id,
+        name: PERSONAL_WALLET_LABEL,
+        icon: 'card',
+        max: Number(personal.cap - personal.spent),
+        expiresAt: PERSONAL_WALLET_EXPIRY.toISOString(),
+      });
+    }
 
     return {
       storeId: store.id,

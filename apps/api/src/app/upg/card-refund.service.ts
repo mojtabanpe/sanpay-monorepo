@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { CardRefundSummary } from '@sanpay/models';
+import { CardRefundPreview, CardRefundSummary } from '@sanpay/models';
 import { randomUUID } from 'node:crypto';
 import {
   GatewayPayment,
@@ -41,6 +41,30 @@ type PaymentGatewayWithRefund = PaymentGateway &
   Required<Pick<PaymentGateway, 'refund' | 'refundStatus'>>;
 
 /**
+ * تقسیم یک مبلغ بین پرداخت‌های کارتی، قدیمی‌ترین اول؛ سهم هر پرداخت حداکثر
+ * «مبلغ − بازگشت‌های قبلی». درگاهی که بازگشت جزئی ندارد فقط کل یک پرداخت را
+ * برمی‌گرداند. هم پیش‌نمایش و هم ثبت از همین تابع استفاده می‌کنند.
+ */
+export function splitRefund(
+  payments: GatewayPayment[],
+  wanted: bigint,
+  partialAllowed: (payment: GatewayPayment) => boolean,
+): { parts: { payment: GatewayPayment; take: bigint }[]; total: bigint } {
+  const parts: { payment: GatewayPayment; take: bigint }[] = [];
+  let remaining = wanted;
+  for (const payment of payments) {
+    if (remaining <= 0n) break;
+    const room = payment.amount - payment.refundedAmount;
+    if (room <= 0n) continue;
+    const take = room < remaining ? room : remaining;
+    if (!partialAllowed(payment) && take !== payment.amount) continue;
+    parts.push({ payment, take });
+    remaining -= take;
+  }
+  return { parts, total: wanted - remaining };
+}
+
+/**
  * «بازگشت پول» پروفایل: ماندهٔ کیف پول شخصی (پنهان) به همان کارت‌هایی
  * برمی‌گردد که با آن‌ها پرداخت شده بود (docs/upg.md).
  *
@@ -73,14 +97,13 @@ export class CardRefundService {
         take: RECENT,
       }),
     ]);
-    const balance = personal ? Number(personal.cap - personal.spent) : 0;
-    const room = payments.reduce(
-      (sum, payment) => sum + Number(payment.amount - payment.refundedAmount),
-      0,
-    );
+    const balance = personal ? personal.cap - personal.spent : 0n;
+    const refundable = splitRefund(payments, balance, (payment) =>
+      this.partialAllowed(payment),
+    ).total;
     return {
-      balance,
-      refundable: Math.min(balance, room),
+      balance: Number(balance),
+      refundable: Number(refundable),
       minimum: MIN_REFUND,
       refunds: refunds.map((refund) => ({
         id: refund.id,
@@ -93,41 +116,84 @@ export class CardRefundService {
     };
   }
 
-  /** @param amount ریال */
+  /**
+   * پیش‌نمایش «واریز کل مبلغ»: چه مبلغی به کدام کارت می‌رود. فقط می‌خواند و
+   * چیزی رزرو نمی‌کند — مبلغ نهایی در `request` و در همان تراکنش حساب می‌شود.
+   */
+  async preview(employeeId: string): Promise<CardRefundPreview> {
+    const [personal, payments] = await Promise.all([
+      this.personalWallet(employeeId),
+      this.refundablePayments(this.prisma, employeeId),
+    ]);
+    const balance = personal ? personal.cap - personal.spent : 0n;
+    const { parts } = splitRefund(payments, balance, (payment) =>
+      this.partialAllowed(payment),
+    );
+    const cards = new Map<string, number>();
+    for (const { payment, take } of parts) {
+      const card = payment.maskedCard ?? '';
+      cards.set(card, (cards.get(card) ?? 0) + Number(take));
+    }
+    const amount = parts.reduce((sum, part) => sum + Number(part.take), 0);
+    return {
+      balance: Number(balance),
+      amount,
+      cards: [...cards].map(([maskedCard, cardAmount]) => ({
+        maskedCard: maskedCard || null,
+        amount: cardAmount,
+      })),
+    };
+  }
+
+  /**
+   * @param amount ریال، یا `'all'` = کل ماندهٔ قابل بازگشت که **در همین
+   * تراکنش** حساب می‌شود (نه عددی که اپ دیده بود).
+   */
   async request(
     employeeId: string,
-    amount: number,
+    amount: number | 'all',
   ): Promise<CardRefundSummary> {
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
+    if (amount !== 'all' && (!Number.isSafeInteger(amount) || amount <= 0)) {
       throw new BadRequestException('مبلغ بازگشت باید بیشتر از صفر باشد');
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
       const personal = await ensurePersonalWallet(tx, employeeId);
       const balance = personal.cap - personal.spent;
-      const wanted = BigInt(amount);
-      if (wanted > balance) {
-        throw new BadRequestException('مبلغ از ماندهٔ قابل بازگشت بیشتر است');
+      const payments = await this.refundablePayments(tx, employeeId);
+      const allowed = (payment: GatewayPayment) => this.partialAllowed(payment);
+
+      let wanted: bigint;
+      if (amount === 'all') {
+        wanted = splitRefund(payments, balance, allowed).total;
+        if (wanted <= 0n) {
+          throw new BadRequestException(
+            balance > 0n
+              ? 'این مانده از طریق درگاه قابل واریز به کارت نیست؛ با واحد رفاه تماس بگیرید'
+              : 'مانده‌ای برای واریز به کارت ندارید',
+          );
+        }
+      } else {
+        wanted = BigInt(amount);
+        if (wanted > balance) {
+          throw new BadRequestException('مبلغ از ماندهٔ قابل بازگشت بیشتر است');
+        }
+        if (amount < MIN_REFUND && wanted !== balance) {
+          throw new BadRequestException(
+            'مبلغ بازگشت دست‌کم ۱۰٬۰۰۰ ریال است، مگر کل مانده کمتر باشد',
+          );
+        }
       }
-      if (amount < MIN_REFUND && wanted !== balance) {
+
+      const split = splitRefund(payments, wanted, allowed);
+      if (split.total !== wanted) {
         throw new BadRequestException(
-          'مبلغ بازگشت دست‌کم ۱۰٬۰۰۰ ریال است، مگر کل مانده کمتر باشد',
+          'این مبلغ از طریق درگاه قابل بازگشت به کارت نیست؛ با واحد رفاه تماس بگیرید',
         );
       }
 
-      const payments = await this.refundablePayments(tx, employeeId);
       const parts: { payment: GatewayPayment; refund: GatewayRefund }[] = [];
-      let remaining = wanted;
-      for (const payment of payments) {
-        if (remaining <= 0n) break;
-        const room = payment.amount - payment.refundedAmount;
-        const gateway = this.gateways.get(payment.gateway) as PaymentGateway;
-        const take = room < remaining ? room : remaining;
-        // درگاهی که بازگشت جزئی ندارد فقط کل مانده‌ی یک پرداخت را برمی‌گرداند
-        if (!gateway.capabilities.partialRefund && take !== payment.amount) {
-          continue;
-        }
-
+      for (const { payment, take } of split.parts) {
         const reserved = await tx.gatewayPayment.updateMany({
           where: { id: payment.id, refundedAmount: payment.refundedAmount },
           data: { refundedAmount: payment.refundedAmount + take },
@@ -153,16 +219,10 @@ export class CardRefundService {
             employeeId,
             allocationId: personal.id,
             gatewayRefundId: refund.id,
-            note: 'بازگشت پول به کارت',
+            note: 'واریز وجه به کارت بانکی',
           },
         });
         parts.push({ payment, refund });
-        remaining -= take;
-      }
-      if (remaining > 0n) {
-        throw new BadRequestException(
-          'این مبلغ از طریق درگاه قابل بازگشت به کارت نیست؛ با واحد رفاه تماس بگیرید',
-        );
       }
 
       // کسر خوش‌بینانه: اگر مانده هم‌زمان عوض شد (خرید یا بازگشت دیگر)، کل تراکنش برمی‌گردد
@@ -413,7 +473,7 @@ export class CardRefundService {
           employeeId: refund.employeeId,
           allocationId: personal.id,
           gatewayRefundId: refund.id,
-          note: 'بازگشت به کارت انجام نشد — مبلغ به مانده برگشت',
+          note: 'واریز به کارت انجام نشد؛ مبلغ به کیف پول شخصی شما برگشت',
         },
       });
       return true;
@@ -536,6 +596,10 @@ export class CardRefundService {
     return payments.filter(
       (payment) => payment.amount > payment.refundedAmount,
     );
+  }
+
+  private partialAllowed(payment: GatewayPayment): boolean {
+    return !!this.gateways.get(payment.gateway)?.capabilities.partialRefund;
   }
 
   private refundGateway(key: string): PaymentGatewayWithRefund | null {

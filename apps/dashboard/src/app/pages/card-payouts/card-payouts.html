@@ -1,0 +1,219 @@
+<div class="flex w-full flex-col gap-5">
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">واریز به کارت بانکی</h1>
+      <p class="text-muted-foreground text-sm">
+        درخواست‌های کارمندان خودکار اجرا می‌شود؛ این صفحه فقط برای دیدن و پیگیری
+        است.
+      </p>
+    </div>
+    <a hlmBtn variant="outline" routerLink="/upg-review">صف بررسی دستی</a>
+  </header>
+
+  <hlm-toggle-group
+    [spacing]="2"
+    [value]="view()"
+    (valueChange)="setView($any($event))"
+  >
+    <button hlmToggleGroupItem value="payouts" data-testid="view-payouts">
+      فهرست واریزها
+    </button>
+    <button hlmToggleGroupItem value="personal" data-testid="view-personal">
+      تراکنش‌های کیف پول شخصی
+    </button>
+  </hlm-toggle-group>
+
+  <section hlmCard>
+    <div hlmCardContent class="flex flex-wrap items-end gap-3">
+      <hlm-field class="min-w-64 flex-1">
+        <label hlmFieldLabel for="cp-q">جست‌وجو</label>
+        <input
+          hlmInput
+          id="cp-q"
+          class="w-full"
+          placeholder="نام یا کد ملی کارمند…"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+          (keyup.enter)="search()"
+        />
+      </hlm-field>
+      <button hlmBtn (click)="search()">جست‌وجو</button>
+      <button hlmBtn variant="ghost" (click)="clearFilters()">پاک‌کردن</button>
+      @if (view() === 'personal' && employeeId()) {
+      <span hlmBadge variant="secondary">فقط یک کارمند</span>
+      }
+    </div>
+    @if (view() === 'payouts') {
+    <div hlmCardContent class="pt-0">
+      <hlm-toggle-group
+        [spacing]="2"
+        [value]="state()"
+        (valueChange)="setState($any($event))"
+      >
+        @for (item of states; track item) {
+        <button hlmToggleGroupItem [value]="item">
+          {{ item === '' ? 'همه' : stateLabels[item] }}
+        </button>
+        }
+      </hlm-toggle-group>
+    </div>
+    }
+  </section>
+
+  <section hlmCard class="w-full">
+    <div hlmCardContent>
+      @if (view() === 'payouts') {
+      <p
+        class="text-muted-foreground pb-3 text-sm"
+        data-testid="payout-summary"
+      >
+        {{ fa(total()) }} مورد — جمع {{ toman(sumAmount()) }}
+      </p>
+      <div hlmTableContainer>
+        <table hlmTable class="w-full">
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh>زمان درخواست</th>
+              <th hlmTh>کارمند</th>
+              <th hlmTh>مبلغ</th>
+              <th hlmTh>کارت مقصد</th>
+              <th hlmTh>وضعیت</th>
+              <th hlmTh>زمان نتیجه</th>
+            </tr>
+          </thead>
+          <tbody hlmTBody>
+            @for (row of payouts(); track row.id) {
+            <tr hlmTr>
+              <td hlmTd class="text-muted-foreground text-xs whitespace-nowrap">
+                {{ jalaliTime(row.createdAt) }}
+              </td>
+              <td hlmTd>
+                <a
+                  class="text-primary font-medium"
+                  [routerLink]="['/employees', row.employee.id]"
+                >
+                  {{ row.employee.name }}
+                </a>
+                <p class="text-muted-foreground text-xs" dir="ltr">
+                  {{ row.employee.nationalCode }}
+                </p>
+              </td>
+              <td hlmTd class="font-semibold whitespace-nowrap">
+                {{ toman(row.amount) }}
+              </td>
+              <td hlmTd class="text-xs" dir="ltr">
+                {{ row.maskedCard ?? '—' }}
+              </td>
+              <td hlmTd>
+                <span hlmBadge [variant]="variant(row.status)"
+                  >{{ stateLabels[row.state] }}</span
+                >
+              </td>
+              <td hlmTd class="text-muted-foreground text-xs whitespace-nowrap">
+                {{ row.completedAt ? jalaliTime(row.completedAt) : '—' }}
+              </td>
+            </tr>
+            } @empty {
+            <tr hlmTr>
+              <td hlmTd colspan="6" class="text-muted-foreground text-center">
+                {{ loading() ? 'در حال بارگذاری…' : 'واریزی با این فیلتر پیدا
+                نشد.' }}
+              </td>
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      } @else {
+      <p class="text-muted-foreground pb-3 text-sm">{{ fa(total()) }} تراکنش</p>
+      <div hlmTableContainer>
+        <table hlmTable class="w-full">
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh>زمان</th>
+              <th hlmTh>کارمند</th>
+              <th hlmTh>نوع</th>
+              <th hlmTh>مبلغ</th>
+              <th hlmTh>شرح</th>
+            </tr>
+          </thead>
+          <tbody hlmTBody>
+            @for (row of personal(); track row.id) {
+            <tr hlmTr>
+              <td hlmTd class="text-muted-foreground text-xs whitespace-nowrap">
+                {{ jalaliTime(row.createdAt) }}
+              </td>
+              <td hlmTd>
+                <a
+                  class="text-primary font-medium"
+                  [routerLink]="['/employees', row.employee.id]"
+                >
+                  {{ row.employee.name }}
+                </a>
+                <p class="text-muted-foreground text-xs" dir="ltr">
+                  {{ row.employee.nationalCode }}
+                </p>
+              </td>
+              <td hlmTd>{{ row.typeLabel }}</td>
+              <td
+                hlmTd
+                class="font-semibold whitespace-nowrap"
+                [class.text-(--pos-fg)]="row.direction === 'credit'"
+                [class.text-(--neg-fg)]="row.direction === 'debit'"
+              >
+                {{ row.direction === 'credit' ? '+' : '−' }}{{ toman(row.amount)
+                }}
+              </td>
+              <td hlmTd class="min-w-40 text-xs whitespace-normal">
+                {{ row.note ?? row.storeName ?? '—' }} @if
+                (row.gatewayPaymentId) {
+                <p>
+                  <a
+                    class="text-primary"
+                    [routerLink]="['/gateway-payments', row.gatewayPaymentId]"
+                    >پرداخت درگاه</a
+                  >
+                </p>
+                }
+              </td>
+            </tr>
+            } @empty {
+            <tr hlmTr>
+              <td hlmTd colspan="5" class="text-muted-foreground text-center">
+                {{ loading() ? 'در حال بارگذاری…' : 'تراکنشی پیدا نشد.' }}
+              </td>
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      }
+
+      <div class="flex items-center justify-between pt-4">
+        <span class="text-muted-foreground text-sm">
+          صفحهٔ {{ fa(page()) }} از {{ fa(pageCount()) }}
+        </span>
+        <div class="flex gap-2">
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            [disabled]="page() <= 1"
+            (click)="changePage(-1)"
+          >
+            قبلی
+          </button>
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            [disabled]="page() >= pageCount()"
+            (click)="changePage(1)"
+          >
+            بعدی
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>

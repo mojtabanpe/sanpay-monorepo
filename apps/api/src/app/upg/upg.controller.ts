@@ -19,8 +19,10 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
   IsUUID,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Request, Response } from 'express';
@@ -52,11 +54,17 @@ class UpgPayDto {
   lines!: UpgLineDto[];
 }
 
+/** یا `amount` (ریال) یا `all: true` — «واریز کل مبلغ» که سرور حساب می‌کند */
 class CardRefundDto {
   /** ریال */
+  @ValidateIf((dto: CardRefundDto) => dto.all !== true)
   @IsInt({ message: 'مبلغ باید عدد صحیح باشد' })
   @Min(1, { message: 'مبلغ بازگشت باید بیشتر از صفر باشد' })
-  amount!: number;
+  amount?: number;
+
+  @IsOptional()
+  @IsIn([true])
+  all?: true;
 }
 
 class MockTomanOutcomeDto {
@@ -112,13 +120,22 @@ export class UpgCardRefundController {
     return this.refunds.summary(request.user.sub);
   }
 
+  /** چه مبلغی به کدام کارت برمی‌گردد — پیش از تأیید؛ چیزی رزرو نمی‌کند */
+  @Get('preview')
+  preview(@Req() request: Request & { user: JwtPayload }) {
+    return this.refunds.preview(request.user.sub);
+  }
+
   @Post()
   @HttpCode(HttpStatus.OK)
   request(
     @Req() request: Request & { user: JwtPayload },
     @Body() dto: CardRefundDto,
   ) {
-    return this.refunds.request(request.user.sub, dto.amount);
+    return this.refunds.request(
+      request.user.sub,
+      dto.all === true ? 'all' : (dto.amount as number),
+    );
   }
 }
 
@@ -215,7 +232,10 @@ export class UpgCallbackController {
     @Query('callback') callback: string,
     @Res() response: Response,
   ) {
-    if (!this.gateways.isEnabled('mock') || !isAllowedUpgCallbackUrl(callback)) {
+    if (
+      !this.gateways.isEnabled('mock') ||
+      !isAllowedUpgCallbackUrl(callback)
+    ) {
       throw new NotFoundException();
     }
     const field = (name: string, value: string) =>

@@ -62,8 +62,13 @@ export class ProfileController {
   walletTransactions(
     @Req() request: Request & { user: JwtPayload },
     @Query('cursor') cursor?: string,
+    @Query('wallet') wallet?: string,
   ) {
-    return this.profile.walletTransactions(request.user.sub, cursor);
+    return this.profile.walletTransactions(
+      request.user.sub,
+      cursor,
+      wallet === 'personal' ? 'personal' : 'welfare',
+    );
   }
 
   @Get('payments')

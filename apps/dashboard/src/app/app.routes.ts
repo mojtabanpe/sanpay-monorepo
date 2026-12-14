@@ -1,5 +1,9 @@
 import { Route } from '@angular/router';
-import { adminGuard, adminPermissionGuard, superAdminGuard } from './core/auth.guard';
+import {
+  adminGuard,
+  adminPermissionGuard,
+  superAdminGuard,
+} from './core/auth.guard';
 
 /**
  * ورود بیرون از پوسته است؛ بقیهٔ صفحات داخل `Shell` (نوار کناری + محتوای تمام‌عرض)
@@ -75,6 +79,14 @@ export const appRoutes: Route[] = [
         loadComponent: () =>
           import('./pages/gateway-payment/gateway-payment').then(
             (m) => m.GatewayPaymentPage,
+          ),
+      },
+      {
+        path: 'card-payouts',
+        data: { adminResource: 'card-payouts' },
+        loadComponent: () =>
+          import('./pages/card-payouts/card-payouts').then(
+            (m) => m.CardPayoutsPage,
           ),
       },
       {

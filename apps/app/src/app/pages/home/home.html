@@ -139,7 +139,8 @@
           </span>
         </p>
         <p class="relative mt-1 text-[11px] text-white/55">
-          مانده از {{ toman(wallet.cap) }}
+          @if (wallet.kind === 'PERSONAL') { قابل خرج در همهٔ فروشگاه‌ها و
+          گردشگری } @else { مانده از {{ toman(wallet.cap) }} }
         </p>
 
         <div
@@ -155,8 +156,18 @@
         <div
           class="relative mt-4 flex items-center justify-between gap-3 border-t border-white/12 pt-3 text-[11px] text-white/65"
         >
+          @if (wallet.kind === 'PERSONAL') {
+          <span>اعتبار نقدی برگشتی</span>
+          <a
+            class="font-semibold text-white/85 underline-offset-2 hover:underline"
+            routerLink="/profile/wallet-transactions"
+            [queryParams]="{ wallet: 'personal' }"
+            >تاریخچه</a
+          >
+          } @else {
           <span>اعتبار رفاهی</span>
           <span>انقضا: {{ date(wallet.expiresAt) }}</span>
+          }
         </div>
       </div>
     </section>
@@ -222,7 +233,9 @@
     <div hlmCardContent>
       <div class="relative min-h-48">
         @if (activeSection() === 'stores') { @if (wallet.kind === 'TOURISM') {
-        <div class="flex min-h-48 flex-col items-center justify-center gap-4 py-4 text-center">
+        <div
+          class="flex min-h-48 flex-col items-center justify-center gap-4 py-4 text-center"
+        >
           <div>
             <p class="text-sm font-semibold">سفر با اعتبار گردشگری</p>
             <p class="text-muted-foreground mt-2 text-sm leading-6">
@@ -347,7 +360,8 @@
   <section hlmCard>
     <div hlmCardContent class="py-10 text-center">
       <p class="text-muted-foreground text-sm">
-        {{ allSpent() ? 'اعتباری برای خرید ندارید.' : 'هنوز کیف پولی برای شما فعال نشده است.' }}
+        {{ allSpent() ? 'اعتباری برای خرید ندارید.' : 'هنوز کیف پولی برای شما
+        فعال نشده است.' }}
       </p>
     </div>
   </section>
