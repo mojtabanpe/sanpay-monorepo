@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  BookingCancelRequestInfo,
   BookingQuote,
   BookingReceipt,
   UpgIntentCreated,
@@ -38,6 +39,7 @@ import {
 import { employeePublicOriginFromRequest } from '../upg/employee-public-url';
 import { TourismService } from './tourism.service';
 import { VoucherService, pdfFile } from './voucher/voucher.service';
+import { HotelCancelService } from './hotel-cancel.service';
 
 @Controller('tourism')
 @UseGuards(JwtAuthGuard)
@@ -45,6 +47,7 @@ export class TourismController {
   constructor(
     private readonly tourism: TourismService,
     private readonly vouchers: VoucherService,
+    private readonly cancels: HotelCancelService,
   ) {}
 
   @Get('cities')
@@ -117,6 +120,18 @@ export class TourismController {
   ): Promise<StreamableFile> {
     const file = await this.vouchers.hotelVoucher(employeeId(request), id);
     return pdfFile(file.pdf, file.fileName);
+  }
+
+  /**
+   * درخواست کنسلی رزرو قطعی هتل — رزرو «در حال کنسل شدن» می‌شود و
+   * پشتیبانی با تأمین‌کننده هماهنگ می‌کند؛ به تأمین‌کننده خودکار چیزی نمی‌رود.
+   */
+  @Post('bookings/:id/cancel-request')
+  requestCancel(
+    @Req() request: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BookingCancelRequestInfo> {
+    return this.cancels.request(employeeId(request), id);
   }
 
   @Get('travelers')

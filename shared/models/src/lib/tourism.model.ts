@@ -1,3 +1,4 @@
+import type { BookingCancelRequestInfo } from './hotel-cancel.model';
 /**
  * مدل‌های گردشگری — نمای ساده‌شدهٔ خروجی تأمین‌کننده‌های هتل که به اپ کارمند
  * می‌رسد. جزئیات خام هر API در بک‌اند می‌ماند و فقط چیزی که در UI نمایش داده
@@ -194,6 +195,7 @@ export interface CreateBookingInput {
  * - `PENDING` ظرفیت آفلاین — تأمین‌کننده یا هتل باید تأیید کند.
  * - `CANCELING` کنسلی درخواست شده و جریمه‌اش اعلام شده، منتظر تأیید کارمند.
  * - `MODIFYING` تغییر درخواست شده و هزینه‌اش اعلام شده، منتظر تأیید کارمند.
+ * - `CANCEL_REQUESTED` کارمند کنسلی خواسته؛ پشتیبانی با تأمین‌کننده هماهنگ می‌کند.
  * - `REJECTED` / `CANCELED` وضعیت‌های نهایی.
  */
 export type BookingStatus =
@@ -203,6 +205,7 @@ export type BookingStatus =
   | 'PENDING'
   | 'CANCELING'
   | 'MODIFYING'
+  | 'CANCEL_REQUESTED'
   | 'REJECTED'
   | 'CANCELED';
 
@@ -233,5 +236,7 @@ export interface BookingReceipt {
   cancellationFee?: number | null;
   /** مهلت نهایی‌سازی در وضعیت HOLD (ISO) */
   holdExpiresAt?: string | null;
+  /** آخرین درخواست کنسلی کارمند برای این رزرو */
+  cancelRequest?: BookingCancelRequestInfo | null;
   createdAt: string;
 }

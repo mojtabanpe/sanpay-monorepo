@@ -50,7 +50,7 @@ export type HotelyarInspection =
     };
 
 /** رزروهایی که هنوز ممکن است از سمت هتل‌یار لغو شوند */
-const OPEN_STATUSES = ['PENDING', 'CONFIRMED'] as const;
+const OPEN_STATUSES = ['PENDING', 'CONFIRMED', 'CANCEL_REQUESTED'] as const;
 /** تا این مدت بعد از تاریخ ورود هنوز وضعیت را می‌پرسیم */
 const LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
 export const HOTELYAR_SYNC_BATCH = 50;

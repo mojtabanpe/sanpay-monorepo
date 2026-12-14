@@ -13,6 +13,10 @@ import {
 } from '../src/app/tourism/hotelyar-status-sync.service';
 import { GdsHttpClient } from '../src/app/tourism/providers/hotelyar/gds-http.client';
 import { UpgService } from '../src/app/upg/upg.service';
+import {
+  HotelCancelService,
+  tehranToday,
+} from '../src/app/tourism/hotel-cancel.service';
 
 // ─── گزارش‌های نمونه ─────────────────────────────────────────────────────────
 
@@ -112,6 +116,7 @@ function createDb() {
   const allocations = new Map<string, Row>();
   const transactions: Row[] = [];
   const intents = new Map<string, Row>();
+  const cancelRequests = new Map<string, Row>();
   let lock: Promise<void> = Promise.resolve();
   let seq = 0;
 
@@ -121,6 +126,37 @@ function createDb() {
     allocations,
     transactions,
     intents,
+    cancelRequests,
+    hotelCancelRequest: {
+      create: async ({ data }: any) => {
+        const row = {
+          id: `cr${++seq}`,
+          status: 'PENDING',
+          refundAmount: null,
+          note: null,
+          decidedById: null,
+          decidedAt: null,
+          createdAt: new Date(),
+          ...data,
+        };
+        cancelRequests.set(row.id, row);
+        return { ...row };
+      },
+      findUnique: async ({ where }: any) =>
+        cancelRequests.has(where.id)
+          ? { ...cancelRequests.get(where.id) }
+          : null,
+      updateMany: async ({ where, data }: any) => {
+        let count = 0;
+        for (const row of cancelRequests.values()) {
+          if (matches(row, where)) {
+            Object.assign(row, data);
+            count++;
+          }
+        }
+        return { count };
+      },
+    },
     hotelBooking: {
       findFirst: async ({ where }: any) =>
         [...bookings.values()].find((b) => matches(b, where)) ?? null,
@@ -711,4 +747,126 @@ test('sync rotation wraps when the list shrinks to an exact batch boundary', asy
   const next = await sync.syncOpen(false);
   assert.equal(next.length, HOTELYAR_SYNC_BATCH);
   assert.equal(next[0].referenceNo, 'R0');
+});
+
+// ─── درخواست کنسلی کارمند (بدون کنسلی خودکار نزد تأمین‌کننده) ─────────────
+
+function cancelSetup(checkin = '2099-01-10') {
+  const db = createDb();
+  seedMixed(db, 'CONFIRMED');
+  db.bookings.get('b1').checkin = new Date(checkin);
+  const { webhook } = services(db);
+  const cancels = new HotelCancelService(db, webhook);
+  return { db, webhook, cancels };
+}
+
+async function rejects(fn: () => Promise<unknown>, status: number) {
+  await assert.rejects(fn, (e: any) => e.getStatus?.() === status);
+}
+
+test('cancel request: only the owner, only CONFIRMED, never after checkin', async () => {
+  const { db, cancels } = cancelSetup();
+  await rejects(() => cancels.request('other', 'b1'), 404);
+
+  db.bookings.get('b1').status = 'PENDING';
+  await rejects(() => cancels.request('emp', 'b1'), 409);
+  db.bookings.get('b1').status = 'CONFIRMED';
+
+  const past = cancelSetup('2020-01-01');
+  await rejects(() => past.cancels.request('emp', 'b1'), 409);
+  assert.equal(past.db.bookings.get('b1').status, 'CONFIRMED');
+
+  const info = await cancels.request('emp', 'b1');
+  assert.equal(info.status, 'PENDING');
+  assert.equal(db.bookings.get('b1').status, 'CANCEL_REQUESTED');
+  assert.equal(db.cancelRequests.size, 1);
+  // درخواست تکراری رد می‌شود و درخواست دوم ساخته نمی‌شود
+  await rejects(() => cancels.request('emp', 'b1'), 409);
+  assert.equal(db.cancelRequests.size, 1);
+  // هیچ پولی جابه‌جا نشده
+  assert.deepEqual(refunds(db), []);
+});
+
+test('tehranToday uses the Tehran calendar day', () => {
+  // ۲۳:۰۰ UTC روز ۱۴ = ۰۲:۳۰ روز ۱۵ در تهران
+  assert.equal(tehranToday(new Date('2026-12-14T23:00:00Z')), '2026-12-15');
+});
+
+test('approve: atomic partial refund, personal first, request APPROVED once', async () => {
+  const { db, cancels } = cancelSetup();
+  const { id } = await cancels.request('emp', 'b1').then(() => ({
+    id: [...db.cancelRequests.keys()][0],
+  }));
+  const [a, b] = await Promise.allSettled([
+    cancels.approve(id, 'admin1', 700, 'تأیید هتل‌یار'),
+    cancels.approve(id, 'admin1', 700, 'تأیید هتل‌یار'),
+  ]);
+  assert.equal(
+    [a, b].filter((r) => r.status === 'fulfilled').length,
+    1,
+    'exactly one approve wins',
+  );
+  const booking = db.bookings.get('b1');
+  assert.equal(booking.status, 'CANCELED');
+  assert.equal(booking.refundedAmount, 700n);
+  assert.equal(booking.payable, 300n);
+  assert.deepEqual(refunds(db), [
+    ['personal', 400n],
+    ['welfare', 300n],
+  ]);
+  const req = db.cancelRequests.get(id);
+  assert.equal(req.status, 'APPROVED');
+  assert.equal(req.refundAmount, 700n);
+  assert.equal(req.decidedById, 'admin1');
+  await rejects(() => cancels.reject(id, 'admin1', 'دیر'), 409);
+});
+
+test('approve: refund above the booking amount is refused without side effects', async () => {
+  const { db, cancels } = cancelSetup();
+  await cancels.request('emp', 'b1');
+  const id = [...db.cancelRequests.keys()][0];
+  await rejects(() => cancels.approve(id, 'admin1', 5000, 'زیاد'), 400);
+  assert.equal(db.bookings.get('b1').status, 'CANCEL_REQUESTED');
+  assert.equal(db.cancelRequests.get(id).status, 'PENDING');
+  assert.deepEqual(refunds(db), []);
+});
+
+test('reject: booking back to CONFIRMED, request REJECTED, no money moves', async () => {
+  const { db, cancels } = cancelSetup();
+  await cancels.request('emp', 'b1');
+  const id = [...db.cancelRequests.keys()][0];
+  await cancels.reject(id, 'admin1', 'هتل نپذیرفت');
+  assert.equal(db.bookings.get('b1').status, 'CONFIRMED');
+  assert.equal(db.cancelRequests.get(id).status, 'REJECTED');
+  assert.deepEqual(refunds(db), []);
+  await rejects(() => cancels.approve(id, 'admin1', 1000, 'دیر'), 409);
+  // بعد از رد، کارمند می‌تواند دوباره درخواست بدهد
+  await cancels.request('emp', 'b1');
+  assert.equal(db.cancelRequests.size, 2);
+});
+
+test('provider cancel while CANCEL_REQUESTED refunds once and closes the request', async () => {
+  const { db, webhook, cancels } = cancelSetup();
+  await cancels.request('emp', 'b1');
+  const id = [...db.cancelRequests.keys()][0];
+  // تأیید تکراری رزرو، درخواست باز را پاک نمی‌کند
+  await webhook.handle({ action: 'reserve', detail: { reservationId: 777 } });
+  assert.equal(db.bookings.get('b1').status, 'CANCEL_REQUESTED');
+
+  await webhook.handle({
+    action: 'reserve_cancel',
+    detail: {
+      reservationId: 777,
+      report: cancelReport({ totalReturnToCustomer: 1000 }),
+    },
+  });
+  assert.equal(db.bookings.get('b1').status, 'CANCELED');
+  assert.equal(db.cancelRequests.get(id).status, 'APPROVED');
+  assert.equal(db.cancelRequests.get(id).refundAmount, 1000n);
+  // تأیید دستی بعدی پول دوباره برنمی‌گرداند
+  await rejects(() => cancels.approve(id, 'admin1', 1000, 'دوباره'), 409);
+  assert.equal(
+    refunds(db).reduce((s: bigint, [, v]: [string, bigint]) => s + v, 0n),
+    1000n,
+  );
 });

@@ -1,15 +1,28 @@
-import { Component, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BookingReceipt, BookingStatus, supportTelHref } from '@sanpay/models';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
 import { HlmButtonImports } from '@sanpay/ui/button';
 import { HlmCardImports } from '@sanpay/ui/card';
+import { HlmAlertImports } from '@sanpay/ui/alert';
+import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { HlmSkeletonImports } from '@sanpay/ui/skeleton';
 import { firstValueFrom } from 'rxjs';
 import { saveBlob } from '../data-access/pdf-download';
 import { TourismService } from '../data-access/tourism.service';
 import { TOURISM_SUPPORT_PHONE } from '../ui/support-phone';
 import { faNumber, jalali, toman } from '../format';
+
+/** امروزِ تهران به‌صورت `YYYY-MM-DD` — هم‌قاعده با سرور */
+function tehranToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
 
 const STATUS_LABELS: Record<BookingStatus, string> = {
   // در فهرست نمی‌آید (API رزروهای پرداخت‌نشده را برنمی‌گرداند)؛ برای کامل‌بودن نوع
@@ -21,8 +34,10 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
   PENDING: 'در انتظار تأیید',
   CANCELING: 'در انتظار تأیید لغو',
   MODIFYING: 'در انتظار تأیید تغییر',
+  // کارمند کنسلی خواسته و پشتیبانی با هتل هماهنگ می‌کند
+  CANCEL_REQUESTED: 'در حال کنسل شدن',
   REJECTED: 'رد شده',
-  CANCELED: 'لغو شده',
+  CANCELED: 'کنسل شد',
 };
 
 @Component({
@@ -32,6 +47,8 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
     HlmBadgeImports,
     HlmButtonImports,
     HlmCardImports,
+    HlmAlertImports,
+    HlmSheetImports,
     HlmSkeletonImports,
   ],
   templateUrl: './my-bookings.html',
@@ -48,8 +65,64 @@ export class MyBookingsPage {
   protected readonly downloading = signal<string | null>(null);
   protected readonly downloadError = signal<string | null>(null);
 
+  /** رزروی که پنجرهٔ «مطمئنید؟» برایش باز است */
+  protected readonly cancelTarget = signal<BookingReceipt | null>(null);
+  protected readonly canceling = signal(false);
+  protected readonly cancelError = signal<string | null>(null);
+  protected readonly sheetOpen = computed(() => this.cancelTarget() !== null);
+
   constructor() {
     void this.load();
+  }
+
+  /** دکمهٔ «کنسل» فقط برای رزرو قطعی‌ای که تاریخ ورودش نگذشته */
+  protected canCancel(booking: BookingReceipt): boolean {
+    return booking.status === 'CONFIRMED' && booking.checkin >= tehranToday();
+  }
+
+  /** درخواست قبلی که پشتیبانی رد کرده — رزرو قطعی مانده */
+  protected cancelVoided(booking: BookingReceipt): boolean {
+    return (
+      booking.status === 'CONFIRMED' &&
+      booking.cancelRequest?.status === 'REJECTED'
+    );
+  }
+
+  protected askCancel(booking: BookingReceipt): void {
+    this.cancelError.set(null);
+    this.cancelTarget.set(booking);
+  }
+
+  protected onSheetState(state: string): void {
+    if (state === 'closed' && !this.canceling()) this.cancelTarget.set(null);
+  }
+
+  protected async confirmCancel(): Promise<void> {
+    const booking = this.cancelTarget();
+    if (!booking || this.canceling()) return;
+    this.canceling.set(true);
+    this.cancelError.set(null);
+    try {
+      const request = await firstValueFrom(
+        this.tourism.requestCancel(booking.id),
+      );
+      this.bookings.update((list) =>
+        list.map((b) =>
+          b.id === booking.id
+            ? { ...b, status: 'CANCEL_REQUESTED', cancelRequest: request }
+            : b,
+        ),
+      );
+      this.canceling.set(false);
+      this.cancelTarget.set(null);
+    } catch (e) {
+      const message =
+        e instanceof HttpErrorResponse && typeof e.error?.message === 'string'
+          ? e.error.message
+          : 'ثبت درخواست کنسلی ناموفق بود. دوباره تلاش کنید.';
+      this.cancelError.set(message);
+      this.canceling.set(false);
+    }
   }
 
   protected async load(): Promise<void> {

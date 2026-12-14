@@ -33,6 +33,7 @@ import {
   HotelPageDto,
   SearchHotelsDto,
 } from './dto/tourism.dto';
+import { toCancelInfo } from './hotel-cancel.service';
 import { TravelersService } from './travelers.service';
 import {
   PROVIDER_BOOKING_DISABLED_NOTE,
@@ -556,7 +557,10 @@ export class TourismService {
           { intentId: { not: null }, status: { not: 'AWAITING_PAYMENT' } },
         ],
       },
-      include: { allocation: { include: { definition: true } } },
+      include: {
+        allocation: { include: { definition: true } },
+        cancelRequests: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
@@ -574,13 +578,16 @@ export class TourismService {
         const remaining = booking.allocation
           ? Number(booking.allocation.cap - booking.allocation.spent)
           : tourismRemaining;
-        return this.receipt(
-          booking,
-          walletName,
-          remaining,
-          checkin,
-          addDays(checkin, booking.nights),
-        );
+        return {
+          ...this.receipt(
+            booking,
+            walletName,
+            remaining,
+            checkin,
+            addDays(checkin, booking.nights),
+          ),
+          cancelRequest: toCancelInfo(booking.cancelRequests[0]),
+        };
       }),
     );
   }
