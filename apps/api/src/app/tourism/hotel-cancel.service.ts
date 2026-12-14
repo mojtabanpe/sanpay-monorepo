@@ -55,8 +55,7 @@ export function toCancelInfo(
  * پشتیبانی با تأمین‌کننده هماهنگ می‌کند و نتیجه را در داشبورد ثبت می‌کند.
  * - تأیید → برگشت اتمی پول از همان مسیر webhook (`cancelRequested`) و «کنسل شد».
  * - رد → رزرو به CONFIRMED برمی‌گردد و درخواست «باطل شد».
- * اگر در این فاصله تأمین‌کننده خودش لغو را از webhook/همگام‌سازی بفرستد،
- * همان مسیر پول را برمی‌گرداند و درخواست باز را می‌بندد.
+ * برای هتل‌یار فقط پنل استعلام و استرداد، پس از استعلام قطعی و تأیید ادمین، درخواست را می‌بندد.
  */
 @Injectable()
 export class HotelCancelService {
@@ -150,6 +149,7 @@ export class HotelCancelService {
         guestName: r.booking.guestName,
         amount: Number(r.booking.amount),
         status: r.booking.status,
+        provider: r.booking.provider,
         providerName:
           PROVIDER_NAMES[r.booking.provider] ?? String(r.booking.provider),
         providerReserveId: r.booking.providerReserveId,
@@ -160,6 +160,7 @@ export class HotelCancelService {
   private async pending(id: string) {
     const req = await this.prisma.hotelCancelRequest.findUnique({
       where: { id },
+      include: { booking: { select: { provider: true } } },
     });
     if (!req) throw new NotFoundException('درخواست پیدا نشد');
     if (req.status !== 'PENDING') {
@@ -171,6 +172,9 @@ export class HotelCancelService {
   /** تأمین‌کننده کنسلی را پذیرفت: برگشت اتمی `refund` و «کنسل شد» */
   async approve(id: string, adminId: string, refund: number, note: string) {
     const req = await this.pending(id);
+    if (req.booking.provider === 'hy') {
+      throw new ConflictException('برای هتل‌یار از پنل استعلام و استرداد استفاده کنید');
+    }
     if (!Number.isSafeInteger(refund) || refund < 0) {
       throw new BadRequestException('مبلغ برگشتی نامعتبر است');
     }
@@ -201,6 +205,13 @@ export class HotelCancelService {
   async reject(id: string, adminId: string, note: string) {
     const req = await this.pending(id);
     await this.prisma.$transaction(async (tx) => {
+      const back = await tx.hotelBooking.updateMany({
+        where: { id: req.bookingId, status: 'CANCEL_REQUESTED' },
+        data: { status: 'CONFIRMED' },
+      });
+      if (back.count === 0) {
+        throw new ConflictException('وضعیت رزرو تغییر کرده است');
+      }
       const done = await tx.hotelCancelRequest.updateMany({
         where: { id, status: 'PENDING' },
         data: {
@@ -212,13 +223,6 @@ export class HotelCancelService {
       });
       if (done.count === 0) {
         throw new ConflictException('این درخواست قبلاً تعیین تکلیف شده');
-      }
-      const back = await tx.hotelBooking.updateMany({
-        where: { id: req.bookingId, status: 'CANCEL_REQUESTED' },
-        data: { status: 'CONFIRMED' },
-      });
-      if (back.count === 0) {
-        throw new ConflictException('وضعیت رزرو تغییر کرده است');
       }
     });
     return { id, status: 'REJECTED' as const };

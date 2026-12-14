@@ -215,7 +215,7 @@ export class HotelyarStatusSync {
       providerStatus:
         report.status === undefined ? null : String(report.status),
     };
-    if (decision.kind === 'none') {
+    if (decision.kind === 'none' || booking.status === 'CANCEL_REQUESTED') {
       return outcome;
     }
     if (!apply) {

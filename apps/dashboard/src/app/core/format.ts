@@ -69,6 +69,7 @@ export { ORGANIZATIONAL_RANK_LABELS } from '@sanpay/models';
 
 export const BOOKING_STATUS_LABELS: Record<string, string> = {
   CONFIRMED: 'قطعی',
+  CANCEL_REQUESTED: 'در حال کنسلی',
   PENDING: 'در انتظار تأیید',
   REJECTED: 'رد شده',
   CANCELED: 'کنسل شده',

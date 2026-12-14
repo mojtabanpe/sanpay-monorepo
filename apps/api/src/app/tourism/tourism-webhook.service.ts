@@ -276,8 +276,15 @@ export class TourismWebhookService {
     status: 'REJECTED' | 'CANCELED' = 'CANCELED',
     /** پنل ادمین: مبلغی که ادمین دید و تأیید کرد؛ اختلاف = برگشت کل تراکنش */
     expectedRefund?: bigint,
+    requestApproval?: { id: string; adminId: string },
   ): Promise<boolean> {
     assertProviderIdentity(booking, evidence.reservationId, evidence.report);
+    if (booking.status === 'CANCEL_REQUESTED' && !requestApproval) {
+      return false;
+    }
+    if (requestApproval && (decision.kind !== 'refund' || expectedRefund === undefined)) {
+      throw new BadRequestException('تأیید درخواست به مبلغ قطعی هتل‌یار نیاز دارد');
+    }
     // رزروی که هرگز پولش کسر نشده چیزی برای برگشت ندارد: رزروهای قبل از UPG
     // با transactionId، و رزروهای UPG از وقتی از AWAITING_PAYMENT بیرون آمده‌اند
     const paid =
@@ -289,7 +296,23 @@ export class TourismWebhookService {
         where: {
           id: booking.id,
           refundedAmount: null,
-          status: { notIn: ['REJECTED', 'CANCELED'] },
+          status: requestApproval
+            ? 'CANCEL_REQUESTED'
+            : { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
+          ...(requestApproval && {
+            provider: 'hy',
+            providerReserveId: evidence.reservationId,
+            employeeId: booking.employeeId,
+            refundReviewRequired: false,
+            settledAt: null,
+            cancelRequests: {
+              some: {
+                id: requestApproval.id,
+                employeeId: booking.employeeId,
+                status: 'PENDING',
+              },
+            },
+          }),
         },
         data: { refundedAmount: 0n },
       });
@@ -311,7 +334,6 @@ export class TourismWebhookService {
             refundReviewRequired: true,
           },
         });
-        await closeCancelRequests(tx, booking.id, null, decision.reason);
         this.logger.warn(
           `رزرو ${booking.referenceNo} از ${source} لغو شد ولی مبلغ برگشتی نامعلوم است — منتظر بررسی`,
         );
@@ -335,7 +357,26 @@ export class TourismWebhookService {
           refundReviewRequired: false,
         },
       });
-      await closeCancelRequests(tx, booking.id, refunded, decision.reason);
+      if (requestApproval) {
+        const closed = await tx.hotelCancelRequest.updateMany({
+          where: {
+            id: requestApproval.id,
+            bookingId: booking.id,
+            employeeId: booking.employeeId,
+            status: 'PENDING',
+          },
+          data: {
+            status: 'APPROVED',
+            refundAmount: refunded,
+            note: decision.reason,
+            decidedById: requestApproval.adminId,
+            decidedAt: new Date(),
+          },
+        });
+        if (closed.count !== 1) {
+          throw new BadRequestException('درخواست کنسلی قبلاً تعیین تکلیف شده');
+        }
+      }
       return true;
     });
   }
@@ -359,6 +400,9 @@ export class TourismWebhookService {
       const booking = await tx.hotelBooking.findUniqueOrThrow({
         where: { id: bookingId },
       });
+      if (booking.provider === 'hy') {
+        throw new BadRequestException('استرداد هتل‌یار فقط از پنل استعلام و استرداد انجام می‌شود');
+      }
       if (refund < 0n || refund > booking.amount) {
         throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
       }
@@ -409,6 +453,9 @@ export class TourismWebhookService {
       const booking = await tx.hotelBooking.findUniqueOrThrow({
         where: { id: bookingId },
       });
+      if (booking.provider === 'hy' && expectedRefund === undefined) {
+        throw new BadRequestException('برای هتل‌یار از پنل استعلام و استرداد استفاده کنید');
+      }
       if (refund < 0n || refund > booking.amount) {
         throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
       }
@@ -512,27 +559,6 @@ export class TourismWebhookService {
 function hotelPrice(report: GdsReserveReport | undefined): bigint | null {
   const value = report?.currentReserve?.detail?.price?.totalHotelPrice;
   return typeof value === 'number' ? BigInt(providerRial(value)) : null;
-}
-
-/**
- * لغو/ردی که از سمت تأمین‌کننده رسید، درخواست کنسلیِ بازِ کارمند را هم
- * می‌بندد؛ وگرنه در «درخواست‌های کنسلی» منتظر تصمیمی می‌ماند که دیگر معنا ندارد.
- */
-async function closeCancelRequests(
-  tx: Tx,
-  bookingId: string,
-  refunded: bigint | null,
-  note: string,
-): Promise<void> {
-  await tx.hotelCancelRequest.updateMany({
-    where: { bookingId, status: 'PENDING' },
-    data: {
-      status: 'APPROVED',
-      refundAmount: refunded,
-      note,
-      decidedAt: new Date(),
-    },
-  });
 }
 
 function clamp(value: bigint, max: bigint): bigint {

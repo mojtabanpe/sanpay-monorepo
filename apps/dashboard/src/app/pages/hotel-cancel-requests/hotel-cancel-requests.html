@@ -4,8 +4,7 @@
       <h1 class="text-2xl font-bold">درخواست‌های کنسلی</h1>
       <p class="text-muted-foreground text-sm">
         کنسلی رزرو هتل خودکار به تأمین‌کننده فرستاده نمی‌شود. پس از هماهنگی،
-        نتیجه را این‌جا ثبت کنید: تأیید، مبلغ برگشتی را به منابع پرداخت کارمند
-        برمی‌گرداند؛ رد، رزرو را قطعی نگه می‌دارد.
+        نتیجه را این‌جا ثبت کنید. برای هتل‌یار، استعلام و تأیید مبلغ از پنل استرداد انجام می‌شود.
       </p>
     </div>
     <div class="flex items-center gap-2">
@@ -93,8 +92,16 @@
                 }
               </td>
               <td hlmTd class="min-w-56 whitespace-normal">
-                @if (row.status === 'PENDING' && canWrite()) {
+                @if (row.status === 'PENDING' && (canWrite() || (row.booking.provider === 'hy' && canInspect()))) {
                 <div class="flex flex-wrap items-center gap-1">
+                  @if (row.booking.provider === 'hy') {
+                  @if (canInspect()) {
+                  <button hlmBtn size="sm" variant="outline"
+                    (click)="inspecting.set(row.booking.referenceNo)">
+                    استعلام و استرداد
+                  </button>
+                  }
+                  } @else if (canWrite()) {
                   <input
                     hlmInput
                     class="w-36"
@@ -113,6 +120,8 @@
                   >
                     تأیید کنسلی
                   </button>
+                  }
+                  @if (canWrite()) {
                   <button
                     hlmBtn
                     size="sm"
@@ -122,6 +131,7 @@
                   >
                     رد
                   </button>
+                  }
                 </div>
                 } @else { @if (row.refundAmount !== null) {
                 <span class="font-medium">{{ toman(row.refundAmount) }}</span>
@@ -142,4 +152,11 @@
       </div>
     </div>
   </section>
+  @if (inspecting(); as reference) {
+  <app-hotel-refund-panel
+    [reference]="reference"
+    (closed)="inspecting.set(null)"
+    (changed)="load()"
+  />
+  }
 </div>

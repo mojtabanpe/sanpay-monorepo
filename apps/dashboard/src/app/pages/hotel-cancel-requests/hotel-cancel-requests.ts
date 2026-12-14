@@ -17,19 +17,21 @@ import { AdminAuthService } from '../../core/admin-auth.service';
 import { ConfirmService } from '../../core/confirm';
 import { fa, jalali, jalaliTime, toman } from '../../core/format';
 import { notifyError } from '../../core/notifications';
+import { HotelRefundPanel } from '../bookings/hotel-refund-panel';
 
 type Filter = HotelCancelRequestStatus | '';
 
 /**
  * «درخواست‌های کنسلی» هتل: کارمند کنسلی خواسته، پشتیبانی خودش با تأمین‌کننده
  * هماهنگ می‌کند (هیچ کنسلی خودکاری فرستاده نمی‌شود) و نتیجه را این‌جا ثبت می‌کند.
- * تأیید = برگشت اتمی مبلغ واردشده به منابع پرداخت؛ رد = رزرو قطعی می‌ماند.
+ * برای هتل‌یار تأیید از پنل استعلام و استرداد انجام می‌شود.
  */
 @Component({
   selector: 'app-hotel-cancel-requests',
   imports: [
     SanpayAmountInput,
     HlmAlertImports,
+    HotelRefundPanel,
     HlmBadgeImports,
     HlmButtonImports,
     HlmCardImports,
@@ -53,6 +55,10 @@ export class HotelCancelRequestsPage {
     this.auth.hasPermission('hotel-cancel-requests:write'),
   );
 
+  protected readonly canInspect = computed(() =>
+    this.auth.hasPermission('upg-review:read') || this.auth.hasPermission('bookings:read'),
+  );
+  protected readonly inspecting = signal<string | null>(null);
   protected readonly filter = signal<Filter>('PENDING');
   protected readonly rows = signal<AdminHotelCancelRequest[]>([]);
   protected readonly loading = signal(false);
@@ -102,6 +108,7 @@ export class HotelCancelRequestsPage {
   }
 
   protected async approve(row: AdminHotelCancelRequest): Promise<void> {
+    if (row.booking.provider === 'hy') return;
     const refund = Number(this.refundOf(row) || '0');
     if (!Number.isSafeInteger(refund) || refund > row.booking.amount) {
       notifyError('مبلغ برگشتی از مبلغ رزرو بیشتر است');

@@ -27,7 +27,7 @@ import { TourismWebhookService } from './tourism-webhook.service';
 /** اقدام STARTED قدیمی‌تر از این، رهاشده حساب می‌شود و قابل تکرار است */
 export const HOTEL_REFUND_STALE_MS = 5 * 60_000;
 
-const OPEN_STATUSES = new Set(['PENDING', 'CONFIRMED']);
+const OPEN_STATUSES = new Set(['PENDING', 'CONFIRMED', 'CANCEL_REQUESTED']);
 const CLOSED_STATUSES = new Set(['CANCELED', 'REJECTED']);
 
 export interface HotelRefundAdmin {
@@ -41,6 +41,7 @@ interface Inspected {
   booking: HotelBooking;
   inspection: HotelyarInspection;
   planned: bigint;
+  requestId: string | null;
 }
 
 /**
@@ -76,7 +77,7 @@ export class HotelRefundService {
     admin: HotelRefundAdmin,
   ): Promise<HotelRefundResult> {
     const fresh = await this.inspect(ref.trim());
-    const { preview, booking, inspection, planned } = fresh;
+    const { preview, booking, inspection, planned, requestId } = fresh;
     if (!preview.allowed || !preview.mode) {
       throw conflict(preview.blockReason ?? 'استرداد مجاز نیست', preview);
     }
@@ -122,6 +123,7 @@ export class HotelRefundService {
           },
           'CANCELED',
           planned,
+          requestId ? { id: requestId, adminId: admin.sub } : undefined,
         );
         if (changed) {
           const after = await this.prisma.hotelBooking.findUniqueOrThrow({
@@ -245,7 +247,7 @@ export class HotelRefundService {
 
   private async inspect(ref: string): Promise<Inspected> {
     const booking = await this.recovery.find(ref);
-    const [intent, rows, actions] = await Promise.all([
+    const [intent, rows, actions, request] = await Promise.all([
       booking.intentId
         ? this.prisma.paymentIntent.findUnique({
             where: { id: booking.intentId },
@@ -266,7 +268,18 @@ export class HotelRefundService {
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
+      booking.status === 'CANCEL_REQUESTED'
+        ? this.prisma.hotelCancelRequest.findFirst({
+            where: {
+              bookingId: booking.id,
+              employeeId: booking.employeeId,
+              status: 'PENDING',
+            },
+            select: { id: true },
+          })
+        : null,
     ]);
+    const requestId = request?.id ?? null;
 
     const names = new Map<string, string>();
     for (const row of rows) {
@@ -315,6 +328,7 @@ export class HotelRefundService {
       decision,
       planned,
       running: Boolean(running),
+      requestId,
     });
 
     const ordered = [...sources].sort(refundOrder);
@@ -333,6 +347,7 @@ export class HotelRefundService {
             booking.refundReviewRequired,
             booking.settledAt?.toISOString() ?? null,
             booking.providerReserveId,
+            requestId,
           ],
           i: intent && [intent.status, intent.refundedAmount],
           s: ordered.map((s) => [
@@ -411,7 +426,7 @@ export class HotelRefundService {
         error: a.error,
       })),
     };
-    return { preview, booking, inspection, planned };
+    return { preview, booking, inspection, planned, requestId };
   }
 }
 
@@ -439,6 +454,7 @@ function blockOf(input: {
   decision: HotelyarCancelDecision | null;
   planned: bigint;
   running: boolean;
+  requestId: string | null;
 }): string | null {
   const { booking, intent, mode, provider, decision, planned } = input;
   if (booking.provider !== 'hy') {
@@ -458,6 +474,9 @@ function blockOf(input: {
   }
   if (booking.settledAt) {
     return 'این رزرو با هتل‌یار تسویه شده — استرداد نیازمند بررسی مالی است';
+  }
+  if (booking.status === 'CANCEL_REQUESTED' && !input.requestId) {
+    return 'درخواست کنسلی معتبر و باز برای این رزرو پیدا نشد';
   }
   if (!mode) {
     return `وضعیت رزرو (${booking.status}) از این پنل قابل استرداد نیست`;
