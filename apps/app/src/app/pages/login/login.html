@@ -200,15 +200,19 @@
       </button>
       } @if (notice(); as message) {
       <p class="text-primary text-sm" role="status">{{ message }}</p>
-      } @if (identityMismatch()) {
+      } @if (supportAlert(); as alert) {
       <div
         class="border-destructive/40 bg-destructive/5 flex flex-col gap-1 rounded-md border p-3 text-sm"
         role="alert"
-        data-testid="otp-identity-mismatch"
+        [attr.data-testid]="
+          alert === 'mismatch' ? 'otp-identity-mismatch' : 'otp-daily-limit'
+        "
       >
         <p class="text-destructive">
-          شماره موبایل و کد ملی با اطلاعات ثبت‌شده مطابقت ندارند. لطفاً با
-          پشتیبانی تماس بگیرید.
+          @if (alert === 'mismatch') { شماره موبایل و کد ملی با اطلاعات ثبت‌شده
+          مطابقت ندارند. لطفاً با پشتیبانی تماس بگیرید. } @else { به سقف روزانهٔ
+          ارسال کد رسیده‌اید. لطفاً فردا دوباره تلاش کنید یا با پشتیبانی تماس
+          بگیرید. }
         </p>
         <p class="text-muted-foreground">
           پشتیبانی:

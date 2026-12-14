@@ -54,6 +54,11 @@ function setup(
         return row ? { ...row, company: companyMap.get(row.companyId) } : null;
       },
     },
+    otpDailyCount: {
+      upsert: async () => ({ count: 1 }),
+      update: async () => ({}),
+      deleteMany: async () => ({ count: 0 }),
+    },
     employeeOtp: {
       upsert: async ({ where, create, update }: any) => {
         const row = rows.find((r) => r.id === where.employeeId)!;

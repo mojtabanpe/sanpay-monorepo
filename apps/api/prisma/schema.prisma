@@ -101,6 +101,19 @@ model EmployeeSession {
 }
 
 /// آخرین کد ورود کارمند؛ کد خام هرگز ذخیره نمی‌شود.
+/// شمار کدهای ورود ارسال‌شده در هر روز تهران به ازای جفت کد ملی + موبایل (سقف روزانه)
+model OtpDailyCount {
+  nationalCode String
+  phone        String
+  /// YYYY-MM-DD به وقت Asia/Tehran
+  day          String
+  count        Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@id([nationalCode, phone, day])
+  @@index([day])
+}
+
 model EmployeeOtp {
   id         String   @id @default(uuid())
   employeeId String   @unique

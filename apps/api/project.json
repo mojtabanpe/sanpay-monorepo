@@ -269,6 +269,15 @@
           "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
         }
       }
+    },
+    "test-employee-otp-daily-cap": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/employee-otp-daily-cap.test.ts",
+        "env": {
+          "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
+        }
+      }
     }
   },
   "tags": ["type:app", "scope:api"]

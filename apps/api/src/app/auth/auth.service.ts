@@ -1,6 +1,8 @@
 import { AvatarService } from '../avatars/avatar.service';
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -37,6 +39,28 @@ export const OTP_IDENTITY_MISMATCH = {
   supportPhone: '09131786770',
   supportHours: '۸ تا ۲۱',
 } as const;
+
+/** سقف ارسال کد ورود در یک روز تقویمی تهران به ازای هر جفت کد ملی + موبایل */
+export const OTP_DAILY_LIMIT = 10;
+
+export const OTP_DAILY_LIMIT_ERROR = {
+  statusCode: 429,
+  code: 'OTP_DAILY_LIMIT',
+  message:
+    'به سقف روزانهٔ ارسال کد رسیده‌اید. لطفاً فردا دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.',
+  supportPhone: '09131786770',
+  supportHours: '۸ تا ۲۱',
+} as const;
+
+/** کلید روز به وقت تهران (YYYY-MM-DD)؛ نیمه‌شب تهران مرز روز است، نه UTC. */
+export function tehranDay(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
 
 @Injectable()
 export class AuthService {
@@ -119,9 +143,41 @@ export class AuthService {
       };
     }
 
-    const code = String(randomInt(100_000, 1_000_000));
-    await this.sms.sendOtp(phone, code);
+    // شمارش سمت سرور و اتمیک (upsert + increment)؛ cooldown بالا پیامکی نمی‌فرستد و شمرده نمی‌شود
     const now = new Date();
+    const key = { nationalCode, phone, day: tehranDay(now) };
+    const { count } = await this.prisma.otpDailyCount.upsert({
+      where: { nationalCode_phone_day: key },
+      create: { ...key, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+    if (count > OTP_DAILY_LIMIT) {
+      this.logger.warn('OTP refused: daily limit reached');
+      throw new HttpException(
+        OTP_DAILY_LIMIT_ERROR,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (count === 1) {
+      // پاک‌سازی روزهای قدیمی؛ شکستش نباید ورود را خراب کند
+      this.prisma.otpDailyCount
+        .deleteMany({ where: { day: { lt: key.day } } })
+        .catch(() => undefined);
+    }
+
+    const code = String(randomInt(100_000, 1_000_000));
+    try {
+      await this.sms.sendOtp(phone, code);
+    } catch (error) {
+      // پیامکی که نرفته از سهم روزانه کم نمی‌شود
+      await this.prisma.otpDailyCount
+        .update({
+          where: { nationalCode_phone_day: key },
+          data: { count: { decrement: 1 } },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
     await this.prisma.employeeOtp.upsert({
       where: { employeeId: employee.id },
       create: {

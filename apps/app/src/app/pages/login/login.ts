@@ -27,6 +27,15 @@ export function isIdentityMismatch(caught: unknown): boolean {
   );
 }
 
+/** سقف روزانهٔ ارسال کد (۴۲۹ با کد OTP_DAILY_LIMIT) — با ۴۲۹ عادیِ cooldown فرق دارد */
+export function isOtpDailyLimit(caught: unknown): boolean {
+  return (
+    caught instanceof HttpErrorResponse &&
+    caught.status === 429 &&
+    caught.error?.code === 'OTP_DAILY_LIMIT'
+  );
+}
+
 @Component({
   selector: 'app-login',
   imports: [
@@ -60,8 +69,10 @@ export class LoginPage {
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
-  /** مغایرت کد ملی/موبایل با رکورد فعال — پیام ثابت + تماس با پشتیبانی */
-  protected readonly identityMismatch = signal(false);
+  /** مغایرت کد ملی/موبایل یا سقف روزانهٔ کد — پیام ثابت + تماس با پشتیبانی */
+  protected readonly supportAlert = signal<'mismatch' | 'daily-limit' | null>(
+    null,
+  );
   protected readonly enamadImageFailed = signal(false);
   protected readonly otpNationalCode = signal('');
   protected readonly otpPhone = signal('');
@@ -70,7 +81,7 @@ export class LoginPage {
     this.mode.set(mode);
     this.error.set(null);
     this.notice.set(null);
-    this.identityMismatch.set(false);
+    this.supportAlert.set(null);
   }
 
   protected async passwordLogin(
@@ -113,7 +124,11 @@ export class LoginPage {
         );
       } catch (caught) {
         if (isIdentityMismatch(caught)) {
-          this.identityMismatch.set(true);
+          this.supportAlert.set('mismatch');
+          return;
+        }
+        if (isOtpDailyLimit(caught)) {
+          this.supportAlert.set('daily-limit');
           return;
         }
         if (caught instanceof HttpErrorResponse && caught.status === 429) {
@@ -173,7 +188,7 @@ export class LoginPage {
 
   protected editIdentity(): void {
     this.otpStep.set('identity');
-    this.identityMismatch.set(false);
+    this.supportAlert.set(null);
     this.notice.set(null);
     this.error.set(null);
   }
@@ -193,7 +208,7 @@ export class LoginPage {
     if (this.loading()) return;
     this.loading.set(true);
     this.error.set(null);
-    this.identityMismatch.set(false);
+    this.supportAlert.set(null);
     try {
       await action();
     } catch (caught) {
