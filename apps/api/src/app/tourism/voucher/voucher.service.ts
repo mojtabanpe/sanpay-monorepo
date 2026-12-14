@@ -69,7 +69,7 @@ export class VoucherService {
     });
     if (!booking) throw new NotFoundException('رزرو پیدا نشد');
     if (!HOTEL_VOUCHER_STATUSES.has(booking.status))
-      throw new ConflictException('واچر فقط برای رزرو قطعی‌شده صادر می‌شود');
+      throw new ConflictException('رسید فقط برای رزرو قطعی‌شده صادر می‌شود');
     const document = hotelVoucherDocument(booking);
     return {
       ...(await renderVoucherPdf(document)),
@@ -117,7 +117,7 @@ export function hotelVoucherDocument(booking: {
   const checkout = new Date(`${checkin}T00:00:00Z`);
   checkout.setUTCDate(checkout.getUTCDate() + booking.nights);
   return {
-    title: 'واچر رزرو هتل',
+    title: 'رسید رزرو هتل',
     trackingNo: booking.referenceNo,
     subject: booking.hotelName,
     rows: [
@@ -128,9 +128,9 @@ export function hotelVoucherDocument(booking: {
       { label: 'مسافر', value: booking.guestName },
     ],
     amount: rial(booking.amount),
-    note: 'لطفاً این واچر را هنگام پذیرش به هتل ارائه دهید.',
+    note: 'لطفاً این رسید را هنگام پذیرش به هتل ارائه دهید.',
     issuedAt: ISSUED.format(new Date()),
-    fileName: `sanpay-voucher-${booking.referenceNo}.pdf`,
+    fileName: `sanpay-receipt-${booking.referenceNo}.pdf`,
   };
 }
 

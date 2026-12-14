@@ -108,7 +108,7 @@ export class TourismService {
     return this.http.get<BookingReceipt[]>('/api/tourism/bookings');
   }
 
-  /** واچر PDF رزرو قطعی هتل */
+  /** رسید PDF رزرو قطعی هتل */
   hotelVoucher(id: string): Observable<Blob> {
     return this.http.get(
       `/api/tourism/bookings/${encodeURIComponent(id)}/voucher`,
