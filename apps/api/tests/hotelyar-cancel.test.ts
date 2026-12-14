@@ -142,10 +142,12 @@ function createDb() {
         cancelRequests.set(row.id, row);
         return { ...row };
       },
-      findUnique: async ({ where }: any) =>
-        cancelRequests.has(where.id)
-          ? { ...cancelRequests.get(where.id) }
-          : null,
+      findUnique: async ({ where, include }: any) => {
+        const row = cancelRequests.get(where.id);
+        return row
+          ? { ...row, ...(include?.booking && { booking: { provider: bookings.get(row.bookingId)?.provider } }) }
+          : null;
+      },
       updateMany: async ({ where, data }: any) => {
         let count = 0;
         for (const row of cancelRequests.values()) {
@@ -437,7 +439,7 @@ test('cancel with penalty refunds only the returned amount, penalty stays payabl
   assert.equal(total, 700n);
 });
 
-test('unknown refund amount: shown canceled, no credit, flagged and resolvable once', async () => {
+test('unknown refund amount: shown canceled, flagged, and no manual refund allowed', async () => {
   const db = createDb();
   seedMixed(db);
   const { webhook } = services(db);
@@ -451,16 +453,13 @@ test('unknown refund amount: shown canceled, no credit, flagged and resolvable o
   assert.equal(booking.refundedAmount, null);
   assert.deepEqual(refunds(db), []);
 
-  await assert.rejects(webhook.resolveReview('b1', 5000n, 'بیش از مبلغ'));
-  assert.equal(
-    await webhook.resolveReview('b1', 1000n, 'تأیید از روی گزارش هتل‌یار'),
-    1000n,
+  await assert.rejects(
+    webhook.resolveReview('b1', 1000n, 'تأیید دستی'),
+    /پنل استعلام و استرداد/,
   );
-  await assert.rejects(webhook.resolveReview('b1', 1000n, 'تکرار'));
-  booking = db.bookings.get('b1');
-  assert.equal(booking.refundReviewRequired, false);
-  assert.equal(booking.refundedAmount, 1000n);
-  assert.equal(db.intents.get('intent').refundedAmount, 1000n);
+  assert.equal(booking.refundedAmount, null);
+  assert.equal(booking.refundReviewRequired, true);
+  assert.deepEqual(refunds(db), []);
 });
 
 test('unknown webhook action is kept unprocessed and moves no money', async () => {
@@ -794,12 +793,13 @@ test('tehranToday uses the Tehran calendar day', () => {
 
 test('approve: atomic partial refund, personal first, request APPROVED once', async () => {
   const { db, cancels } = cancelSetup();
+  db.bookings.get('b1').provider = 'eg';
   const { id } = await cancels.request('emp', 'b1').then(() => ({
     id: [...db.cancelRequests.keys()][0],
   }));
   const [a, b] = await Promise.allSettled([
-    cancels.approve(id, 'admin1', 700, 'تأیید هتل‌یار'),
-    cancels.approve(id, 'admin1', 700, 'تأیید هتل‌یار'),
+    cancels.approve(id, 'admin1', 700, 'تأیید اقامت۲۴'),
+    cancels.approve(id, 'admin1', 700, 'تأیید اقامت۲۴'),
   ]);
   assert.equal(
     [a, b].filter((r) => r.status === 'fulfilled').length,
@@ -823,6 +823,7 @@ test('approve: atomic partial refund, personal first, request APPROVED once', as
 
 test('approve: refund above the booking amount is refused without side effects', async () => {
   const { db, cancels } = cancelSetup();
+  db.bookings.get('b1').provider = 'eg';
   await cancels.request('emp', 'b1');
   const id = [...db.cancelRequests.keys()][0];
   await rejects(() => cancels.approve(id, 'admin1', 5000, 'زیاد'), 400);
@@ -845,7 +846,7 @@ test('reject: booking back to CONFIRMED, request REJECTED, no money moves', asyn
   assert.equal(db.cancelRequests.size, 2);
 });
 
-test('provider cancel while CANCEL_REQUESTED refunds once and closes the request', async () => {
+test('Hotelyar webhook and manual approve keep an active request pending until panel confirmation', async () => {
   const { db, webhook, cancels } = cancelSetup();
   await cancels.request('emp', 'b1');
   const id = [...db.cancelRequests.keys()][0];
@@ -860,13 +861,9 @@ test('provider cancel while CANCEL_REQUESTED refunds once and closes the request
       report: cancelReport({ totalReturnToCustomer: 1000 }),
     },
   });
-  assert.equal(db.bookings.get('b1').status, 'CANCELED');
-  assert.equal(db.cancelRequests.get(id).status, 'APPROVED');
-  assert.equal(db.cancelRequests.get(id).refundAmount, 1000n);
-  // تأیید دستی بعدی پول دوباره برنمی‌گرداند
-  await rejects(() => cancels.approve(id, 'admin1', 1000, 'دوباره'), 409);
-  assert.equal(
-    refunds(db).reduce((s: bigint, [, v]: [string, bigint]) => s + v, 0n),
-    1000n,
-  );
+  await rejects(() => cancels.approve(id, 'admin1', 1000, 'تأیید دستی'), 409);
+  assert.equal(db.bookings.get('b1').status, 'CANCEL_REQUESTED');
+  assert.equal(db.cancelRequests.get(id).status, 'PENDING');
+  assert.equal(db.cancelRequests.get(id).refundAmount, null);
+  assert.deepEqual(refunds(db), []);
 });

@@ -39,6 +39,7 @@ export interface AdminHotelCancelRequest {
     amount: number;
     status: string;
     /** تأمین‌کننده — فقط برای هماهنگی پشتیبانی، هرگز به کارمند نشان داده نمی‌شود */
+    provider: string;
     providerName: string;
     providerReserveId: string | null;
   };

@@ -9,6 +9,7 @@ import { TourismWebhookService } from '../src/app/tourism/tourism-webhook.servic
 import { HotelyarStatusSync } from '../src/app/tourism/hotelyar-status-sync.service';
 import { HotelyarRecoveryService } from '../src/app/tourism/hotelyar-recovery.controller';
 import { HotelRefundService } from '../src/app/tourism/hotel-refund.service';
+import { HotelCancelService } from '../src/app/tourism/hotel-cancel.service';
 import { HotelRefundController } from '../src/app/tourism/hotel-refund.controller';
 import { AdminJwtGuard } from '../src/app/admin/admin-jwt.guard';
 import { UpgService } from '../src/app/upg/upg.service';
@@ -63,6 +64,7 @@ function createDb() {
     intents: new Map<string, Row>(),
     events: new Map<string, Row>(),
     actions: new Map<string, Row>(),
+    cancelRequests: new Map<string, Row>(),
     transactions: [] as Row[],
   };
   let lock: Promise<void> = Promise.resolve();
@@ -89,8 +91,13 @@ function createDb() {
         Object.assign(state.bookings.get(where.id)!, data),
       updateMany: async ({ where, data }: any) => {
         let count = 0;
+        const { cancelRequests, ...bookingWhere } = where;
         for (const row of state.bookings.values()) {
-          if (matches(row, where)) {
+          const matchingRequest =
+            !cancelRequests || [...state.cancelRequests.values()].some(
+              (request) => request.bookingId === row.id && matches(request, cancelRequests.some),
+            );
+          if (matchingRequest && matches(row, bookingWhere)) {
             Object.assign(row, data);
             count++;
           }
@@ -166,6 +173,26 @@ function createDb() {
         ),
       findMany: async () => [],
     },
+    hotelCancelRequest: {
+      findFirst: async ({ where }: { where: Row }) =>
+        [...state.cancelRequests.values()].find((row) => matches(row, where)) ?? null,
+      findUnique: async ({ where, include }: { where: Row; include?: Row }) => {
+        const row = state.cancelRequests.get(where.id);
+        return row
+          ? { ...row, ...(include?.booking && { booking: state.bookings.get(row.bookingId) }) }
+          : null;
+      },
+      updateMany: async ({ where, data }: { where: Row; data: Row }) => {
+        let count = 0;
+        for (const row of state.cancelRequests.values()) {
+          if (matches(row, where)) {
+            Object.assign(row, data);
+            count++;
+          }
+        }
+        return { count };
+      },
+    },
     hotelRefundAction: {
       create: async ({ data }: any) => {
         await tick();
@@ -221,6 +248,7 @@ function createDb() {
         bookings: clone(state.bookings),
         allocations: clone(state.allocations),
         intents: clone(state.intents),
+        cancelRequests: clone(state.cancelRequests),
         transactions: state.transactions.length,
       };
       try {
@@ -232,6 +260,8 @@ function createDb() {
         snapshot.allocations.forEach((v, k) => state.allocations.set(k, v));
         state.intents.clear();
         snapshot.intents.forEach((v, k) => state.intents.set(k, v));
+        state.cancelRequests.clear();
+        snapshot.cancelRequests.forEach((v, k) => state.cancelRequests.set(k, v));
         state.transactions.length = snapshot.transactions;
         throw error;
       } finally {
@@ -308,7 +338,7 @@ function setup(report: GdsReserveReport | null | (() => never), booking?: Partia
   const sync = new HotelyarStatusSync(db, gds, webhook);
   const recovery = new HotelyarRecoveryService(db, sync, webhook);
   const service = new HotelRefundService(db, recovery, sync, webhook);
-  return { db, gds, webhook, sync, service };
+  return { db, gds, webhook, sync, service, recovery, cancels: new HotelCancelService(db, webhook) };
 }
 
 const ADMIN = { sub: 'admin-1', username: 'qa-admin' };
@@ -453,7 +483,7 @@ test('execute: double click / concurrent requests refund only once', async () =>
     service.execute('REF1', p.fingerprint, ADMIN),
   ]);
   const applied = results.filter(
-    (r) => r.status === 'fulfilled' && r.value.outcome === 'applied',
+    (r) => r.status === 'fulfilled' && 'outcome' in r.value && r.value.outcome === 'applied',
   );
   assert.equal(applied.length, 1);
   for (const r of results) {
@@ -639,4 +669,104 @@ test('GDS_MOCK_CANCEL scenarios', () => {
   assert.equal(mockCancelScenario(''), null);
   assert.equal(mockCancelScenario('nonsense'), null);
   assert.equal(mockCancelScenario(undefined), null);
+});
+
+function activeCancelRequest(db: ReturnType<typeof createDb>, override: Row = {}) {
+  const request = {
+    id: 'request-1',
+    bookingId: 'b1',
+    employeeId: 'emp',
+    status: 'PENDING',
+    refundAmount: null,
+    decidedById: null,
+    ...override,
+  };
+  db.state.cancelRequests.set(request.id, request);
+  return request;
+}
+
+test('Hotelyar cancellation request: guarded panel approval is atomic and credits once', async () => {
+  const { db, service, recovery } = setup(
+    cancelReport({ totalReturnToCustomer: 700 }), { status: 'CANCEL_REQUESTED' },
+  );
+  const request = activeCancelRequest(db);
+  const p = await service.preview('REF1');
+  assert.equal(p.allowed, true, p.blockReason ?? '');
+  await recovery.apply('REF1');
+  assert.deepEqual(refunds(db), []);
+  assert.equal(request.status, 'PENDING');
+
+  const results = await Promise.allSettled([
+    service.execute('REF1', p.fingerprint, ADMIN),
+    service.execute('REF1', p.fingerprint, ADMIN),
+    recovery.apply('REF1'),
+  ]);
+  assert.equal(results.filter((r) =>
+    r.status === 'fulfilled' && 'outcome' in r.value && r.value.outcome === 'applied',
+  ).length, 1);
+  assert.deepEqual(refunds(db), [['personal', 400n], ['welfare', 300n]]);
+  assert.equal(db.state.bookings.get('b1').status, 'CANCELED');
+  assert.equal(request.status, 'APPROVED');
+  assert.equal(request.decidedById, ADMIN.sub);
+  assert.equal(request.refundAmount, 700n);
+  await conflictOf(service.execute('REF1', p.fingerprint, ADMIN));
+});
+
+test('Hotelyar cancellation request: missing identity, amount or active matching request never credits', async () => {
+  for (const [report, requestOverride] of [
+    [cancelReport({ totalReturnToCustomer: 700 }, { reservationId: 888 }), {}],
+    [cancelReport(), {}],
+    [cancelReport({ totalReturnToCustomer: 700 }), { employeeId: 'someone-else' }],
+    [cancelReport({ totalReturnToCustomer: 700 }), { status: 'REJECTED' }],
+  ] as const) {
+    const { db, service } = setup(report, { status: 'CANCEL_REQUESTED' });
+    activeCancelRequest(db, requestOverride);
+    const p = await service.preview('REF1');
+    assert.equal(p.allowed, false);
+    await conflictOf(service.execute('REF1', p.fingerprint, ADMIN));
+    assert.deepEqual(refunds(db), []);
+    assert.equal(db.state.actions.size, 0);
+  }
+});
+
+test('Hotelyar cancellation request: manual APIs and a stale approval after rejection cannot refund', async () => {
+  const { db, service, recovery, cancels } = setup(
+    cancelReport({ totalReturnToCustomer: 700 }), { status: 'CANCEL_REQUESTED' },
+  );
+  const request = activeCancelRequest(db);
+  const before = await service.preview('REF1');
+  await assert.rejects(() => cancels.approve(request.id, ADMIN.sub, 1000, 'تأیید دستی'), ConflictException);
+  await cancels.reject(request.id, ADMIN.sub, 'هتل کنسلی را نپذیرفت');
+  await conflictOf(service.execute('REF1', before.fingerprint, ADMIN));
+  assert.equal(request.status, 'REJECTED');
+  assert.equal(db.state.bookings.get('b1').status, 'CONFIRMED');
+  assert.deepEqual(refunds(db), []);
+
+  const legacy = setup(cancelReport(), { status: 'CANCELED', refundReviewRequired: true });
+  await assert.rejects(() => legacy.recovery.resolve('REF1', { refund: 1000, note: 'تأیید دستی' }), /پنل استعلام/);
+  assert.deepEqual(refunds(legacy.db), []);
+});
+
+test('Hotelyar cancellation request: failure to close the request rolls back the wallet and booking', async () => {
+  const { db, service } = setup(
+    cancelReport({ totalReturnToCustomer: 700 }), { status: 'CANCEL_REQUESTED' },
+  );
+  activeCancelRequest(db);
+  const close = db.hotelCancelRequest.updateMany;
+  db.hotelCancelRequest.updateMany = async () => {
+    throw new Error('simulated database failure while closing the request');
+  };
+
+  const p = await service.preview('REF1');
+  const failed = await service.execute('REF1', p.fingerprint, ADMIN);
+  assert.equal(failed.outcome, 'failed');
+  assert.deepEqual(refunds(db), []);
+  assert.equal(db.state.bookings.get('b1').status, 'CANCEL_REQUESTED');
+  assert.equal(db.state.cancelRequests.get('request-1').status, 'PENDING');
+
+  db.hotelCancelRequest.updateMany = close;
+  const fresh = await service.preview('REF1');
+  const result = await service.execute('REF1', fresh.fingerprint, ADMIN);
+  assert.equal(result.outcome, 'applied');
+  assert.deepEqual(refunds(db), [['personal', 400n], ['welfare', 300n]]);
 });

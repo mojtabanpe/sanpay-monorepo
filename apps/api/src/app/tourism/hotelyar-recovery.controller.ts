@@ -42,8 +42,7 @@ export class ResolveRefundDto {
  *   `report` می‌خواند. اطلاعات شخصی مسافر (نام، کد ملی، موبایل) برنمی‌گردد.
  * - `POST …/sync` همان مسیر همگام‌سازی دوره‌ای را برای یک رزرو اجرا می‌کند
  *   (ادعای اتمی، بدون برگشت مضاعف).
- * - `POST …/resolve-refund` برای رزرو `refundReviewRequired` با مبلغی که
- *   انسان تأیید کرده.
+ * - استرداد هتل‌یار پس از استعلام و تأیید در پنل انجام می‌شود.
  *
  * شناسه می‌تواند شمارهٔ پیگیری ما یا شناسهٔ رزرو هتل‌یار باشد.
  */
@@ -176,6 +175,9 @@ export class HotelyarRecoveryService {
 
   async resolve(ref: string, dto: ResolveRefundDto) {
     const booking = await this.find(ref);
+    if (booking.provider === 'hy') {
+      throw new BadRequestException('برای هتل‌یار از پنل استعلام و استرداد استفاده کنید');
+    }
     if (!booking.refundReviewRequired) {
       throw new BadRequestException('این رزرو منتظر بررسی مبلغ برگشتی نیست');
     }
