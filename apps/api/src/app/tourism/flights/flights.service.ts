@@ -137,7 +137,7 @@ export class FlightsService {
    * سربرگ UPG پرواز هم مثل هتل («رزرو …») نام واقعی داشته باشد. خطای
    * تأمین‌کننده رزرو را متوقف نمی‌کند؛ کد IATA جایگزین می‌شود.
    */
-  private async airportLabel(iata: string): Promise<string> {
+  async airportLabel(iata: string): Promise<string> {
     if (!this.airportNames || this.airportNames.until < Date.now()) {
       try {
         const airports = await this.provider.airports();

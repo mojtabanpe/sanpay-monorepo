@@ -60,7 +60,8 @@
           <div class="flex justify-between gap-3">
             <span class="text-muted-foreground">ایرلاین</span>
             <span>
-              {{ airline(booking.offer.departure.airline, booking.offer.departure.airlineName) }} · پرواز
+              {{ airline(booking.offer.departure.airline,
+              booking.offer.departure.airlineName) }} · پرواز
               <bdi>{{ booking.offer.departure.flightNumber }}</bdi>
             </span>
           </div>
@@ -94,7 +95,24 @@
           <span>شماره بلیت: <bdi>{{ ticket.number }}</bdi></span>
           <span>PNR: <bdi>{{ ticket.pnr }}</bdi></span>
         </div>
-        } @if (booking.status === 'REVIEW') {
+        } @if (booking.status === 'CONFIRMED' && booking.tickets.length) {
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          data-testid="download-ticket"
+          [disabled]="downloading() === booking.id"
+          (click)="downloadTicket(booking)"
+        >
+          {{ downloading() === booking.id ? 'در حال آماده‌سازی…' : 'دانلود بلیت'
+          }}
+        </button>
+        @if (downloadError() === booking.id) {
+        <p class="text-destructive text-xs" role="alert">
+          دریافت بلیت ناموفق بود؛ دوباره تلاش کنید.
+        </p>
+        } } @if (booking.status === 'REVIEW') {
         <p class="text-muted-foreground text-xs leading-relaxed">
           نتیجه صدور هنوز قطعی نیست. رزرو را تکرار نکنید و شماره پیگیری را به
           پشتیبانی اعلام کنید.

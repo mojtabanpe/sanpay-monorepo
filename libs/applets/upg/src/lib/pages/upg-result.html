@@ -134,6 +134,14 @@
       }
     </div>
   </section>
+  } @if (bookingHint()) {
+  <p
+    class="bg-muted/60 rounded-lg p-3 text-center text-sm leading-6"
+    data-testid="booking-follow-up-hint"
+  >
+    لطفاً برای پیگیری یا کنسل‌نمودن رزرو خود به قسمت رزروها در منوی پروفایل
+    مراجعه فرمایید.
+  </p>
   } @if (link(); as l) {
   <button type="button" hlmBtn class="w-full" (click)="go(l.path)">
     {{ l.label }}

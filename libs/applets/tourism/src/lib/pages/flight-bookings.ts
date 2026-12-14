@@ -18,6 +18,7 @@ import { HlmCardImports } from '@sanpay/ui/card';
 import { HlmSkeletonImports } from '@sanpay/ui/skeleton';
 import { firstValueFrom } from 'rxjs';
 import { FlightsService } from '../data-access/flights.service';
+import { saveBlob } from '../data-access/pdf-download';
 import { jalaliLong, toman } from '../format';
 
 @Component({
@@ -40,6 +41,9 @@ export class FlightBookingsPage {
   protected readonly airports = signal<FlightAirport[]>([]);
   protected readonly loading = signal(true);
   protected readonly error = signal(false);
+  /** شناسهٔ رزروی که بلیتش در حال دریافت است */
+  protected readonly downloading = signal<string | null>(null);
+  protected readonly downloadError = signal<string | null>(null);
   private loadingRequest = false;
 
   constructor() {
@@ -73,6 +77,23 @@ export class FlightBookingsPage {
     } finally {
       this.loading.set(false);
       this.loadingRequest = false;
+    }
+  }
+
+  protected async downloadTicket(booking: FlightBookingReceipt): Promise<void> {
+    if (this.downloading()) return;
+    this.downloading.set(booking.id);
+    this.downloadError.set(null);
+    try {
+      const pdf = await firstValueFrom(this.api.ticket(booking.id));
+      saveBlob(
+        pdf,
+        `sanpay-ticket-${booking.confirmationCode || booking.id}.pdf`,
+      );
+    } catch {
+      this.downloadError.set(booking.id);
+    } finally {
+      this.downloading.set(null);
     }
   }
 

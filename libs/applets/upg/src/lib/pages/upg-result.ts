@@ -60,6 +60,10 @@ export class UpgResultPage {
     const result = this.intent()?.result;
     return result?.kind === 'link' ? result : null;
   });
+  /** خرید هتل/پرواز (با کیف پول یا کارت): راهنمای پیگیری و کنسلی رزرو */
+  protected readonly bookingHint = computed(
+    () => this.link()?.path.startsWith('/tourism') ?? false,
+  );
   protected readonly paidByCard = computed(
     () => this.intent()?.gateway?.status === 'VERIFIED',
   );

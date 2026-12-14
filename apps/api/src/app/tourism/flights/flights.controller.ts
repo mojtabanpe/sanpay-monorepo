@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -14,11 +15,15 @@ import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { BookFlightDto, QuoteFlightDto, SearchFlightsDto } from './flights.dto';
 import { employeePublicOriginFromRequest } from '../../upg/employee-public-url';
 import { FlightsService } from './flights.service';
+import { VoucherService, pdfFile } from '../voucher/voucher.service';
 
 @Controller('tourism/flights')
 @UseGuards(JwtAuthGuard)
 export class FlightsController {
-  constructor(private readonly flights: FlightsService) {}
+  constructor(
+    private readonly flights: FlightsService,
+    private readonly vouchers: VoucherService,
+  ) {}
   @Get('airports') airports() {
     return this.flights.airports();
   }
@@ -41,6 +46,14 @@ export class FlightsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.flights.receipt(employeeId(req), id);
+  }
+  /** بلیت PDF رزرو صادرشده — فقط رزرو خود کارمند */
+  @Get('bookings/:id/ticket') async ticket(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
+    const file = await this.vouchers.flightTicket(employeeId(req), id);
+    return pdfFile(file.pdf, file.fileName);
   }
 }
 function employeeId(req: Request): string {
