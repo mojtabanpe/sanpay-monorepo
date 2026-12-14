@@ -6,7 +6,8 @@ export type WalletIcon = 'food' | 'grocery' | 'sport' | 'health';
 export interface Wallet {
   id: string;
   name: string;
-  kind: WalletKind;
+  /** `PERSONAL` = کیف شخصی (اعتبار نقدی برگشتی) — فقط با ماندهٔ مثبت و همیشه اول فهرست */
+  kind: WalletKind | 'PERSONAL';
   /** اسلاگ آیکون (WalletIcon) — مقادیر ناشناخته با آیکون پیش‌فرض نمایش داده می‌شوند */
   icon: string | null;
   imageUrl?: string | null;

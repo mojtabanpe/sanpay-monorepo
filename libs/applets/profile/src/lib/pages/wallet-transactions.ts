@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { WalletTransactionItem } from '@sanpay/models';
 import { HlmButtonImports } from '@sanpay/ui/button';
 import { HlmCardImports } from '@sanpay/ui/card';
@@ -24,6 +24,9 @@ const WHEN = new Intl.DateTimeFormat('fa-IR', {
 })
 export class WalletTransactionsPage {
   private readonly profile = inject(ProfileService);
+  /** `?wallet=personal` = تاریخچهٔ کیف پول شخصی */
+  protected readonly personal =
+    inject(ActivatedRoute).snapshot.queryParamMap.get('wallet') === 'personal';
   protected readonly transactions = signal<WalletTransactionItem[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal(false);
@@ -35,7 +38,7 @@ export class WalletTransactionsPage {
     REFUND: 'برگشت وجه',
     PURCHASE: 'خرید',
     ADJUSTMENT: 'کسر دستی اعتبار',
-    WITHDRAWAL: 'برداشت',
+    WITHDRAWAL: 'واریز به کارت بانکی',
   };
 
   constructor() {
@@ -50,6 +53,7 @@ export class WalletTransactionsPage {
       const page = await firstValueFrom(
         this.profile.walletTransactions(
           more ? (this.nextCursor() ?? undefined) : undefined,
+          this.personal ? 'personal' : undefined,
         ),
       );
       this.transactions.update((items) =>

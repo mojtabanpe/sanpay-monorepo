@@ -1,13 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { SanpayAmountInput } from '@sanpay/forms';
-import { CardRefundItem, CardRefundSummary } from '@sanpay/models';
+import { RouterLink } from '@angular/router';
+import {
+  CardRefundItem,
+  CardRefundPreview,
+  CardRefundSummary,
+} from '@sanpay/models';
 import { HlmAlertImports } from '@sanpay/ui/alert';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
 import { HlmButtonImports } from '@sanpay/ui/button';
 import { HlmCardImports } from '@sanpay/ui/card';
-import { HlmInputImports } from '@sanpay/ui/input';
-import { HlmInputGroupImports } from '@sanpay/ui/input-group';
 import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { firstValueFrom } from 'rxjs';
 import { ProfileService } from '../data-access/profile.service';
@@ -17,10 +19,11 @@ const OPEN = new Set(['SUBMITTING', 'PENDING', 'UNKNOWN']);
 const RECENT = 3;
 
 /**
- * «بازگشت پول» — ماندهٔ پرداخت‌های کارتی قبلی (مثلاً خریدی که لغو شد) به همان
- * کارت برمی‌گردد. فقط وقتی دیده می‌شود که مانده‌ای هست یا بازگشتی در جریان
- * است. این مانده عمداً «کیف پول» نامیده نمی‌شود: کارمند نه شارژش می‌کند و نه
- * از آن خرید می‌کند — پول خودش است که منتظر برگشتن است.
+ * «واریز وجه به کارت بانکی» — ماندهٔ کیف پول شخصی (پرداخت‌های کارتی قبلی، مثلاً
+ * خریدی که لغو شد) با یک ضربه و به‌طور کامل به همان کارت(هایی) برمی‌گردد که با
+ * آن‌ها پرداخت شده بود. پیش از تأیید، کارت مقصد و مبلغ هر کارت نشان داده می‌شود.
+ * مبلغ نهایی را سرور در همان تراکنش حساب می‌کند (`{ all: true }`)، نه عددی که
+ * اینجا دیده شده. فقط وقتی دیده می‌شود که مانده‌ای هست یا واریزی در جریان است.
  */
 @Component({
   selector: 'profile-card-refund',
@@ -29,10 +32,8 @@ const RECENT = 3;
     HlmBadgeImports,
     HlmButtonImports,
     HlmCardImports,
-    HlmInputImports,
-    HlmInputGroupImports,
     HlmSheetImports,
-    SanpayAmountInput,
+    RouterLink,
   ],
   templateUrl: './card-refund.html',
 })
@@ -41,8 +42,8 @@ export class CardRefundCard {
 
   protected readonly summary = signal<CardRefundSummary | null>(null);
   protected readonly sheetOpen = signal(false);
-  /** مبلغ ورودی به ریال، ارقام لاتین بدون جداکننده */
-  protected readonly rial = signal('');
+  protected readonly preview = signal<CardRefundPreview | null>(null);
+  protected readonly previewLoading = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -57,19 +58,8 @@ export class CardRefundCard {
   protected readonly recent = computed(
     () => this.summary()?.refunds.slice(0, RECENT) ?? [],
   );
-  protected readonly amount = computed(() => Number(this.rial() || 0));
-  protected readonly invalid = computed(() => {
-    const summary = this.summary();
-    const amount = this.amount();
-    if (!summary || amount <= 0) return null;
-    if (amount > summary.refundable)
-      return 'مبلغ از ماندهٔ قابل بازگشت بیشتر است.';
-    if (amount < summary.minimum && amount !== summary.refundable)
-      return `کمترین مبلغ بازگشت ${toman(summary.minimum)} است، مگر کل مانده کمتر باشد.`;
-    return null;
-  });
   protected readonly canSubmit = computed(
-    () => this.amount() > 0 && !this.invalid() && !this.busy(),
+    () => (this.preview()?.amount ?? 0) > 0 && !this.busy(),
   );
 
   constructor() {
@@ -85,15 +75,20 @@ export class CardRefundCard {
     }
   }
 
-  protected open(): void {
-    const refundable = this.summary()?.refundable ?? 0;
-    this.rial.set(refundable > 0 ? String(refundable) : '');
+  protected async open(): Promise<void> {
+    this.preview.set(null);
     this.error.set(null);
     this.sheetOpen.set(true);
-  }
-
-  protected fillAll(): void {
-    this.rial.set(String(this.summary()?.refundable ?? 0));
+    this.previewLoading.set(true);
+    try {
+      this.preview.set(
+        await firstValueFrom(this.profileService.cardRefundPreview()),
+      );
+    } catch (caught) {
+      this.error.set(serverMessage(caught));
+    } finally {
+      this.previewLoading.set(false);
+    }
   }
 
   protected onSheetState(state: string): void {
@@ -106,9 +101,7 @@ export class CardRefundCard {
     this.error.set(null);
     try {
       this.summary.set(
-        await firstValueFrom(
-          this.profileService.requestCardRefund(this.amount()),
-        ),
+        await firstValueFrom(this.profileService.requestCardRefund()),
       );
       this.sheetOpen.set(false);
     } catch (caught) {
@@ -125,7 +118,7 @@ export class CardRefundCard {
         return 'واریز شد';
       case 'FAILED':
       case 'DENIED':
-        return 'ناموفق — به مانده برگشت';
+        return 'ناموفق — به کیف شخصی برگشت';
       case 'UNKNOWN':
         return 'در حال بررسی';
       default:
@@ -155,5 +148,5 @@ function serverMessage(caught: unknown): string {
   if (typeof message === 'string' && error.status < 500) return message;
   if (Array.isArray(message) && typeof message[0] === 'string')
     return message[0];
-  return 'ثبت درخواست بازگشت ناموفق بود؛ کمی بعد دوباره تلاش کنید';
+  return 'ثبت درخواست واریز ناموفق بود؛ کمی بعد دوباره تلاش کنید';
 }

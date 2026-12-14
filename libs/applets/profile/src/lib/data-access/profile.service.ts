@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
   CardRefundInput,
+  CardRefundPreview,
   CardRefundSummary,
   EmployeeProfile,
   EmployeeSessionView,
@@ -50,15 +51,23 @@ export class ProfileService {
     return this.http.get<Receipt>(`/api/profile/payments/${paymentId}/receipt`);
   }
 
-  walletTransactions(cursor?: string): Observable<WalletTransactionPage> {
+  /** @param wallet `personal` = تاریخچهٔ کیف پول شخصی */
+  walletTransactions(
+    cursor?: string,
+    wallet?: 'personal',
+  ): Observable<WalletTransactionPage> {
+    let params = new HttpParams();
+    if (cursor) params = params.set('cursor', cursor);
+    if (wallet) params = params.set('wallet', wallet);
     return this.http.get<WalletTransactionPage>(
       '/api/profile/wallet-transactions',
-      {
-        params: cursor
-          ? new HttpParams().set('cursor', cursor)
-          : new HttpParams(),
-      },
+      { params },
     );
+  }
+
+  /** پیش‌نمایش «واریز وجه به کارت بانکی»: کل مبلغ و کارت(های) مقصد */
+  cardRefundPreview(): Observable<CardRefundPreview> {
+    return this.http.get<CardRefundPreview>('/api/upg/card-refunds/preview');
   }
 
   /** ماندهٔ پرداخت‌های کارتی قبلی و آخرین درخواست‌های بازگشت به کارت */
@@ -66,9 +75,9 @@ export class ProfileService {
     return this.http.get<CardRefundSummary>('/api/upg/card-refunds');
   }
 
-  /** @param amount تومان */
-  requestCardRefund(amount: number): Observable<CardRefundSummary> {
-    const body: CardRefundInput = { amount };
+  /** واریز کل مبلغ — سرور مبلغ را در همان تراکنش خودش حساب می‌کند */
+  requestCardRefund(): Observable<CardRefundSummary> {
+    const body: CardRefundInput = { all: true };
     return this.http.post<CardRefundSummary>('/api/upg/card-refunds', body);
   }
 

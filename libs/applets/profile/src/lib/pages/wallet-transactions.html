@@ -1,10 +1,17 @@
 <div class="flex flex-col gap-4 px-4 py-6">
   <header class="flex items-center justify-between gap-3">
     <div>
+      @if (personal) {
+      <h1 class="text-lg font-bold">تاریخچهٔ کیف پول شخصی</h1>
+      <p class="text-muted-foreground mt-1 text-xs">
+        پرداخت با کارت، خرید، واریز به کارت و برگشت وجه؛ جدیدترین در ابتدا
+      </p>
+      } @else {
       <h1 class="text-lg font-bold">تراکنش‌های کیف پول</h1>
       <p class="text-muted-foreground mt-1 text-xs">
         شارژ، برداشت و برگشت وجه؛ جدیدترین تراکنش‌ها در ابتدا
       </p>
+      }
     </div>
     <a hlmBtn variant="ghost" size="sm" routerLink="/profile">پروفایل</a>
   </header>
@@ -30,7 +37,8 @@
       </div>
       <p class="text-sm">
         @if (transaction.type === 'TOPUP') { کیف پول «{{ transaction.walletName
-        }}» شما {{ toman(transaction.amount) }} شارژ شد. } @else if (transaction.direction === 'credit') { {{ toman(transaction.amount) }}
+        }}» شما {{ toman(transaction.amount) }} شارژ شد. } @else if
+        (transaction.direction === 'credit') { {{ toman(transaction.amount) }}
         به کیف پول «{{ transaction.walletName }}» شما برگشت داده شد. } @else {
         {{ toman(transaction.amount) }} از کیف پول «{{ transaction.walletName
         }}» شما کسر شد. }

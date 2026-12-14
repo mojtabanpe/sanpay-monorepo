@@ -16,6 +16,25 @@ export const PERSONAL_WALLET_EXPIRY = new Date('2100-01-01T00:00:00Z');
 export const PERSONAL_WALLET_NAME = 'کارت بانکی';
 export const PERSONAL_WALLET_ICON = 'card';
 
+/**
+ * نام نمایشی کیف شخصی در اپ (کارت کیف‌پول، فروشگاه‌ها، تاریخچه). در همهٔ
+ * فروشگاه‌های فعال خرج می‌شود؛ در فروشگاه بعد از اعتبار رفاه (که انقضا دارد) و
+ * در هتل و پرواز اول از همه.
+ */
+export const PERSONAL_WALLET_LABEL = 'کیف پول شخصی';
+
+/** کیف شخصی کارمند اگر ماندهٔ مثبت دارد، وگرنه null — فقط خواندن، چیزی نمی‌سازد */
+export async function personalWithBalance(
+  db: Pick<Prisma.TransactionClient, 'walletAllocation'>,
+  employeeId: string,
+) {
+  const personal = await db.walletAllocation.findFirst({
+    where: { employeeId, definition: { kind: 'PERSONAL' } },
+    orderBy: { createdAt: 'asc' },
+  });
+  return personal && personal.cap - personal.spent > 0n ? personal : null;
+}
+
 type Tx = Prisma.TransactionClient;
 
 /**

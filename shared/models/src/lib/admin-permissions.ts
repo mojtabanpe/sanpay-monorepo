@@ -11,6 +11,7 @@ export const ADMIN_PERMISSION_GROUPS = [
   { resource: 'gateway-payments', label: 'پرداخت‌های درگاه', writable: false },
   { resource: 'upg-review', label: 'بررسی دستی درگاه', writable: true },
   { resource: 'gateways', label: 'وضعیت درگاه‌ها', writable: false },
+  { resource: 'card-payouts', label: 'واریز به کارت بانکی', writable: false },
   { resource: 'settlements', label: 'تسویه‌ها', writable: true },
   { resource: 'bookings', label: 'رزرو هتل', writable: false },
   {
