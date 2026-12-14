@@ -130,6 +130,8 @@ export class UpgPayPage {
   }
 
   protected onAmount(source: UpgSource, digits: string): void {
+    // ماندهٔ نقدی خودکار و کامل برداشت می‌شود (سرور هم همین را اجبار می‌کند)
+    if (source.locked) return;
     const amount = Number(normalizeAmount(digits, this.maxFor(source)) || 0);
     this.amounts.update((current) => ({
       ...current,
@@ -155,9 +157,30 @@ export class UpgPayPage {
     if (intent) this.applyLines(intent.suggested);
   }
 
+  /** «همه با کارت»: سهم کیف‌های قابل‌ویرایش صفر؛ ماندهٔ نقدی سر جایش می‌ماند */
   protected payAllByCard(): void {
-    this.amounts.set({});
+    const intent = this.intent();
+    this.applyLines(
+      (intent?.suggested ?? []).filter((line) =>
+        intent?.sources.some(
+          (source) =>
+            source.locked && source.allocationId === line.allocationId,
+        ),
+      ),
+    );
   }
+
+  /** جمع سهم منابع قابل‌ویرایش — برای نمایش «همه با کارت» / «استفاده از اعتبار» */
+  protected readonly editableTotal = computed(() => {
+    const intent = this.intent();
+    if (!intent) return 0;
+    return intent.sources
+      .filter((source) => !source.locked)
+      .reduce(
+        (sum, source) => sum + (this.amounts()[source.allocationId] ?? 0),
+        0,
+      );
+  });
 
   protected onConfirmStateChange(state: string): void {
     if (state === 'closed' && !this.busy()) {

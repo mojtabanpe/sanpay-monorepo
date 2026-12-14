@@ -50,7 +50,7 @@
   @if (pi.sources.length > 0) {
   <div class="flex items-center justify-between px-1">
     <h2 class="text-sm font-bold">از اعتبار شما</h2>
-    @if (pi.cardAvailable && creditTotal() > 0) {
+    @if (pi.cardAvailable && editableTotal() > 0) {
     <button
       type="button"
       class="text-muted-foreground text-xs hover:underline"
@@ -58,7 +58,7 @@
     >
       همه با کارت
     </button>
-    } @else if (creditTotal() === 0) {
+    } @else if (editableTotal() === 0 && creditTotal() < pi.amount) {
     <button
       type="button"
       class="text-primary text-xs hover:underline"
@@ -78,6 +78,11 @@
           مانده {{ toman(source.max) }}
         </p>
       </div>
+      @if (source.locked) {
+      <p class="text-muted-foreground text-xs leading-5">
+        این مبلغ خودکار و پیش از اعتبار گردشگری برداشت می‌شود.
+      </p>
+      }
       <div class="flex items-center gap-2">
         <hlm-input-group class="min-w-0 flex-1">
           <input
@@ -88,11 +93,14 @@
             [sanpayAmount]="rialText(source)"
             (sanpayAmountChange)="onAmount(source, $event)"
             [sanpayAmountMax]="maxFor(source)"
+            [readonly]="!!source.locked"
+            [attr.aria-readonly]="source.locked ? 'true' : null"
           />
           <hlm-input-group-addon align="inline-end">
             <span hlmInputGroupText>ریال</span>
           </hlm-input-group-addon>
         </hlm-input-group>
+        @if (!source.locked) {
         <button
           type="button"
           hlmBtn
@@ -103,6 +111,7 @@
         >
           حداکثر
         </button>
+        }
       </div>
     </div>
   </section>
