@@ -193,7 +193,8 @@ export class TourismWebhookService {
         await this.prisma.hotelBooking.updateMany({
           where: {
             id: booking.id,
-            status: { notIn: ['REJECTED', 'CANCELED'] },
+            // درخواست کنسلیِ باز کارمند با یک تأیید تکراری پاک نمی‌شود
+            status: { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
           },
           data: {
             status: 'CONFIRMED',
@@ -310,6 +311,7 @@ export class TourismWebhookService {
             refundReviewRequired: true,
           },
         });
+        await closeCancelRequests(tx, booking.id, null, decision.reason);
         this.logger.warn(
           `رزرو ${booking.referenceNo} از ${source} لغو شد ولی مبلغ برگشتی نامعلوم است — منتظر بررسی`,
         );
@@ -333,7 +335,62 @@ export class TourismWebhookService {
           refundReviewRequired: false,
         },
       });
+      await closeCancelRequests(tx, booking.id, refunded, decision.reason);
       return true;
+    });
+  }
+
+  /**
+   * کنسلیِ درخواست‌شده از سمت کارمند، بعد از اینکه پشتیبانی تأیید
+   * تأمین‌کننده را گرفت. همان نگهبان اتمی `applyProviderCancel`: رزرو فقط
+   * از `CANCEL_REQUESTED` و با `refundedAmount IS NULL` گرفته می‌شود، پس
+   * برگشت مضاعف (دو کلیک، یا webhook هم‌زمان) ممکن نیست. `afterRefund` در
+   * همان تراکنش اجرا می‌شود تا درخواست و رزرو با هم بسته شوند.
+   *
+   * @returns مبلغی که واقعاً به منابع پرداخت برگشت
+   */
+  async cancelRequested(
+    bookingId: string,
+    refund: bigint,
+    note: string,
+    afterRefund: (tx: Tx, refunded: bigint) => Promise<void>,
+  ): Promise<bigint> {
+    return this.prisma.$transaction(async (tx) => {
+      const booking = await tx.hotelBooking.findUniqueOrThrow({
+        where: { id: bookingId },
+      });
+      if (refund < 0n || refund > booking.amount) {
+        throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
+      }
+      const claimed = await tx.hotelBooking.updateMany({
+        where: {
+          id: bookingId,
+          status: 'CANCEL_REQUESTED',
+          refundedAmount: null,
+        },
+        data: { refundedAmount: 0n },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException(
+          'این رزرو در انتظار کنسلی نیست یا قبلاً تعیین تکلیف شده',
+        );
+      }
+      const description = `${note} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+      const refunded = await this.creditBack(tx, booking, refund, description);
+      await tx.hotelBooking.update({
+        where: { id: bookingId },
+        data: {
+          status: 'CANCELED',
+          canceledAt: new Date(),
+          statusNote: note,
+          // جریمهٔ کنسلی بدهی ما به تأمین‌کننده است، نه کل مبلغ
+          payable: booking.amount - refund,
+          refundedAmount: refunded,
+          refundReviewRequired: false,
+        },
+      });
+      await afterRefund(tx, refunded);
+      return refunded;
     });
   }
 
@@ -455,6 +512,27 @@ export class TourismWebhookService {
 function hotelPrice(report: GdsReserveReport | undefined): bigint | null {
   const value = report?.currentReserve?.detail?.price?.totalHotelPrice;
   return typeof value === 'number' ? BigInt(providerRial(value)) : null;
+}
+
+/**
+ * لغو/ردی که از سمت تأمین‌کننده رسید، درخواست کنسلیِ بازِ کارمند را هم
+ * می‌بندد؛ وگرنه در «درخواست‌های کنسلی» منتظر تصمیمی می‌ماند که دیگر معنا ندارد.
+ */
+async function closeCancelRequests(
+  tx: Tx,
+  bookingId: string,
+  refunded: bigint | null,
+  note: string,
+): Promise<void> {
+  await tx.hotelCancelRequest.updateMany({
+    where: { bookingId, status: 'PENDING' },
+    data: {
+      status: 'APPROVED',
+      refundAmount: refunded,
+      note,
+      decidedAt: new Date(),
+    },
+  });
 }
 
 function clamp(value: bigint, max: bigint): bigint {

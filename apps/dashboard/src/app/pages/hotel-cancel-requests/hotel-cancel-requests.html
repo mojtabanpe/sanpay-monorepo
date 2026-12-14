@@ -1,0 +1,145 @@
+<div class="flex w-full flex-col gap-5">
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">درخواست‌های کنسلی</h1>
+      <p class="text-muted-foreground text-sm">
+        کنسلی رزرو هتل خودکار به تأمین‌کننده فرستاده نمی‌شود. پس از هماهنگی،
+        نتیجه را این‌جا ثبت کنید: تأیید، مبلغ برگشتی را به منابع پرداخت کارمند
+        برمی‌گرداند؛ رد، رزرو را قطعی نگه می‌دارد.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <hlm-toggle-group
+        [spacing]="2"
+        [value]="filter()"
+        (valueChange)="setFilter($any($event) ?? '')"
+        aria-label="فیلتر وضعیت"
+      >
+        <button hlmToggleGroupItem value="PENDING">{{ labels.PENDING }}</button>
+        <button hlmToggleGroupItem value="APPROVED">
+          {{ labels.APPROVED }}
+        </button>
+        <button hlmToggleGroupItem value="REJECTED">
+          {{ labels.REJECTED }}
+        </button>
+        <button hlmToggleGroupItem value="">همه</button>
+      </hlm-toggle-group>
+      <button hlmBtn variant="outline" [disabled]="loading()" (click)="load()">
+        تازه‌کردن
+      </button>
+    </div>
+  </header>
+
+  @if (notice()) {
+  <div hlmAlert role="status"><p hlmAlertDescription>{{ notice() }}</p></div>
+  }
+
+  <section hlmCard>
+    <div hlmCardContent>
+      <div hlmTableContainer>
+        <table hlmTable class="w-full">
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh>زمان درخواست</th>
+              <th hlmTh>کارمند</th>
+              <th hlmTh>رزرو</th>
+              <th hlmTh>تأمین‌کننده</th>
+              <th hlmTh>مبلغ</th>
+              <th hlmTh>وضعیت</th>
+              <th hlmTh>برگشت / اقدام</th>
+            </tr>
+          </thead>
+          <tbody hlmTBody>
+            @for (row of rows(); track row.id) {
+            <tr hlmTr>
+              <td hlmTd class="text-xs whitespace-nowrap">
+                {{ jalaliTime(row.createdAt) }}
+              </td>
+              <td hlmTd>
+                {{ row.employee.name }}
+                <p class="text-muted-foreground text-xs" dir="ltr">
+                  {{ row.employee.nationalCode }}
+                </p>
+              </td>
+              <td hlmTd class="min-w-48 whitespace-normal">
+                {{ row.booking.hotelName }} — {{ row.booking.roomType }}
+                <p class="text-muted-foreground text-xs">
+                  ورود {{ jalali(row.booking.checkin) }}، {{
+                  fa(row.booking.nights) }} شب، {{ row.booking.guestName }}
+                </p>
+                <p class="text-muted-foreground text-xs">
+                  پیگیری <span dir="ltr">{{ row.booking.referenceNo }}</span>
+                </p>
+              </td>
+              <td hlmTd class="text-xs whitespace-nowrap">
+                {{ row.booking.providerName }} @if
+                (row.booking.providerReserveId) {
+                <p class="text-muted-foreground" dir="ltr">
+                  {{ row.booking.providerReserveId }}
+                </p>
+                }
+              </td>
+              <td hlmTd class="font-semibold whitespace-nowrap">
+                {{ toman(row.booking.amount) }}
+              </td>
+              <td hlmTd>
+                <span hlmBadge [variant]="statusVariant(row.status)"
+                  >{{ labels[row.status] }}</span
+                >
+                @if (row.decidedAt) {
+                <p class="text-muted-foreground mt-1 text-xs">
+                  {{ jalaliTime(row.decidedAt) }}
+                </p>
+                }
+              </td>
+              <td hlmTd class="min-w-56 whitespace-normal">
+                @if (row.status === 'PENDING' && canWrite()) {
+                <div class="flex flex-wrap items-center gap-1">
+                  <input
+                    hlmInput
+                    class="w-36"
+                    dir="ltr"
+                    [attr.aria-label]="'مبلغ برگشتی ' + row.booking.referenceNo"
+                    [sanpayAmount]="refundOf(row)"
+                    (sanpayAmountChange)="setRefund(row.id, $event)"
+                    [sanpayAmountMax]="row.booking.amount"
+                    [disabled]="busy()"
+                  />
+                  <button
+                    hlmBtn
+                    size="sm"
+                    [disabled]="busy()"
+                    (click)="approve(row)"
+                  >
+                    تأیید کنسلی
+                  </button>
+                  <button
+                    hlmBtn
+                    size="sm"
+                    variant="destructive"
+                    [disabled]="busy()"
+                    (click)="reject(row)"
+                  >
+                    رد
+                  </button>
+                </div>
+                } @else { @if (row.refundAmount !== null) {
+                <span class="font-medium">{{ toman(row.refundAmount) }}</span>
+                } @if (row.note) {
+                <p class="text-muted-foreground text-xs">{{ row.note }}</p>
+                } }
+              </td>
+            </tr>
+            } @empty {
+            <tr hlmTr>
+              <td hlmTd colspan="7" class="text-muted-foreground text-center">
+                @if (loading()) { در حال بارگذاری… } @else { درخواستی نیست. }
+              </td>
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>

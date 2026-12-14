@@ -100,7 +100,31 @@
             {{ booking.statusNote }}
           </p>
           } }
+          @if (booking.status === 'CANCEL_REQUESTED') {
+            <p class="text-(--warn-fg) text-xs leading-5" role="status">
+              درخواست کنسلی ثبت شد. پشتیبانی با هتل هماهنگ می‌کند و نتیجه همین‌جا نمایش داده می‌شود.
+            </p>
+          }
+          @if (cancelVoided(booking)) {
+            <p class="text-muted-foreground text-xs leading-5" role="status">
+              درخواست کنسلی باطل شد؛ هتل کنسلی را نپذیرفت و رزرو شما قطعی است.
+              @if (booking.cancelRequest?.note; as note) { {{ note }} }
+            </p>
+          }
         </div>
+
+        @if (canCancel(booking)) {
+          <button
+            type="button"
+            hlmBtn
+            variant="outline"
+            size="sm"
+            class="self-start"
+            (click)="askCancel(booking)"
+          >
+            کنسل کردن رزرو
+          </button>
+        }
 
         @if (booking.status === 'CONFIRMED') {
         <button
@@ -151,3 +175,44 @@
 
   }
 </div>
+
+<!-- «مطمئنید؟» — در اپ کارمند باتم‌شیت، نه مدال وسط صفحه -->
+<hlm-sheet
+  side="bottom"
+  role="alertdialog"
+  closeOnOutsidePointerEvents
+  [disableClose]="canceling()"
+  [state]="sheetOpen() ? 'open' : 'closed'"
+  (stateChanged)="onSheetState($event)"
+>
+  <hlm-sheet-content
+    *hlmSheetPortal
+    [showCloseButton]="false"
+    class="rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+  >
+    <div hlmSheetHeader>
+      <h2 hlmSheetTitle>مطمئنید؟</h2>
+      <p hlmSheetDescription>
+        درخواست کنسلی رزرو {{ cancelTarget()?.hotelName }} ثبت می‌شود و پشتیبانی با هتل هماهنگ می‌کند.
+        اگر هتل بپذیرد، مبلغ برگشتی (پس از کسر جریمهٔ کنسلی هتل) به همان منبع پرداخت برمی‌گردد.
+      </p>
+    </div>
+
+    @if (cancelError()) {
+      <div class="px-4">
+        <div hlmAlert variant="destructive">
+          <p hlmAlertDescription>{{ cancelError() }}</p>
+        </div>
+      </div>
+    }
+
+    <div hlmSheetFooter>
+      <button type="button" hlmBtn variant="destructive" [disabled]="canceling()" (click)="confirmCancel()">
+        @if (canceling()) { در حال ثبت… } @else { بله، کنسل شود }
+      </button>
+      <button type="button" hlmBtn variant="outline" hlmSheetClose [disabled]="canceling()">
+        انصراف
+      </button>
+    </div>
+  </hlm-sheet-content>
+</hlm-sheet>

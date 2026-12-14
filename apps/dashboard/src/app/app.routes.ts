@@ -102,6 +102,14 @@ export const appRoutes: Route[] = [
           import('./pages/bookings/bookings').then((m) => m.BookingsPage),
       },
       {
+        path: 'hotel-cancel-requests',
+        data: { adminResource: 'hotel-cancel-requests' },
+        loadComponent: () =>
+          import('./pages/hotel-cancel-requests/hotel-cancel-requests').then(
+            (m) => m.HotelCancelRequestsPage,
+          ),
+      },
+      {
         path: 'flight-bookings',
         data: { adminResource: 'flight-bookings' },
         loadComponent: () =>

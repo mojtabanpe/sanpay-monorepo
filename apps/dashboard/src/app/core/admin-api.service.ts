@@ -1,6 +1,9 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
+  AdminHotelCancelApprove,
+  AdminHotelCancelRequest,
+  HotelCancelRequestStatus,
   AdminBookingRow,
   HotelRefundPreview,
   HotelRefundResult,
@@ -442,6 +445,27 @@ export class AdminApiService {
     return this.post<AdminGatewayPaymentDetail>(
       `/api/admin/upg/refunds/${id}/review`,
       input,
+    );
+  }
+
+  hotelCancelRequests(status?: HotelCancelRequestStatus) {
+    return this.get<AdminHotelCancelRequest[]>(
+      '/api/admin/hotel-cancel-requests',
+      { status },
+    );
+  }
+
+  approveHotelCancel(id: string, body: AdminHotelCancelApprove) {
+    return this.post<{ id: string; status: 'APPROVED'; refunded: number }>(
+      `/api/admin/hotel-cancel-requests/${id}/approve`,
+      body,
+    );
+  }
+
+  rejectHotelCancel(id: string, note: string) {
+    return this.post<{ id: string; status: 'REJECTED' }>(
+      `/api/admin/hotel-cancel-requests/${id}/reject`,
+      { note },
     );
   }
 

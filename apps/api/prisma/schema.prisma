@@ -67,6 +67,7 @@ model Employee {
   transactions           Transaction[]
   payments               Payment[]
   hotelBookings          HotelBooking[]
+  hotelCancelRequests    HotelCancelRequest[]
   flightBookings         FlightBooking[]
   travelers              Traveler[]
   merchantPaymentIntents MerchantPaymentIntent[]
@@ -85,12 +86,12 @@ model Employee {
 
 /// هر ورود یک نشست مستقل و قابل ابطال دارد؛ توکن خام ذخیره نمی‌شود.
 model EmployeeSession {
-  id         String   @id @default(uuid())
+  id         String    @id @default(uuid())
   employeeId String
   userAgent  String?
   ipAddress  String?
-  createdAt  DateTime @default(now())
-  lastSeenAt DateTime @default(now())
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
   expiresAt  DateTime
   revokedAt  DateTime?
 
@@ -116,21 +117,21 @@ model EmployeeOtp {
 
 /// درخواست تغییر موبایل و صف پایدار پیامک اطلاع‌رسانی پس از تأیید.
 model EmployeePhoneChange {
-  id                    String   @id @default(uuid())
-  employeeId            String
-  oldPhone              String
-  newPhone              String
-  codeHash              String
-  expiresAt             DateTime
-  sentAt                DateTime @default(now())
-  attempts              Int      @default(0)
-  invalidatedAt         DateTime?
-  confirmedAt           DateTime?
-  oldNoticeSentAt       DateTime?
-  newNoticeSentAt       DateTime?
-  noticeAttempts        Int      @default(0)
-  nextNoticeAttemptAt   DateTime @default(now())
-  noticeLockedUntil     DateTime?
+  id                  String    @id @default(uuid())
+  employeeId          String
+  oldPhone            String
+  newPhone            String
+  codeHash            String
+  expiresAt           DateTime
+  sentAt              DateTime  @default(now())
+  attempts            Int       @default(0)
+  invalidatedAt       DateTime?
+  confirmedAt         DateTime?
+  oldNoticeSentAt     DateTime?
+  newNoticeSentAt     DateTime?
+  noticeAttempts      Int       @default(0)
+  nextNoticeAttemptAt DateTime  @default(now())
+  noticeLockedUntil   DateTime?
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
@@ -383,8 +384,46 @@ enum BookingStatus {
   CANCELING
   /// تغییر درخواست شده و هزینه‌اش اعلام شده، منتظر تأیید کارمند
   MODIFYING
+  /// کارمند کنسلی خواسته («در حال کنسل شدن»). هیچ لغو خودکاری نزد تأمین‌کننده
+  /// نمی‌رود؛ پشتیبانی هماهنگ می‌کند و در «درخواست‌های کنسلی» تصمیم می‌گیرد
+  CANCEL_REQUESTED
   REJECTED
   CANCELED
+}
+
+/// وضعیت درخواست کنسلی کارمند
+enum HotelCancelRequestStatus {
+  /// منتظر هماهنگی پشتیبانی با تأمین‌کننده
+  PENDING
+  /// تأمین‌کننده کنسلی را پذیرفت — برگشت پول انجام شد («کنسل شد»)
+  APPROVED
+  /// تأمین‌کننده نپذیرفت — درخواست باطل شد و رزرو قطعی ماند («باطل شد»)
+  REJECTED
+}
+
+/// درخواست کنسلی رزرو هتل از سمت کارمند. هر تصمیم (تأیید با برگشت پول یا
+/// ابطال) در همان تراکنش DB تغییر وضعیت رزرو ثبت می‌شود.
+model HotelCancelRequest {
+  id           String                   @id @default(uuid())
+  bookingId    String
+  employeeId   String
+  status       HotelCancelRequestStatus @default(PENDING)
+  /// مبلغ برگشتی (ریال) — فقط در APPROVED
+  refundAmount BigInt?
+  /// یادداشت پشتیبانی هنگام تصمیم
+  note         String?
+  /// مدیر داشبوردی که تصمیم گرفت
+  decidedById  String?
+  decidedAt    DateTime?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  booking  HotelBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([bookingId, createdAt])
+  @@index([employeeId])
 }
 
 /// تأمین‌کنندهٔ هتل. مقدارها همان پیشوند شناسه‌های مبهم‌اند (`hy:…` / `eg:…`).
@@ -444,27 +483,28 @@ model HotelBooking {
   settlementItemId  String?
 
   /// زمان رد/کنسل‌شدن از سمت تأمین‌کننده (از طریق webhook یا درخواست خودمان)
-  canceledAt      DateTime?
+  canceledAt           DateTime?
   /// مبلغی که بابت رد یا کنسلی به کیف پول برگشت (تومان)
-  refundedAmount  BigInt?
+  refundedAmount       BigInt?
   /// جریمهٔ کنسلیِ اعلام‌شده در وضعیت CANCELING (تومان) — نزد تأمین‌کننده می‌ماند
-  cancellationFee BigInt?
+  cancellationFee      BigInt?
   /// توضیح تأمین‌کننده دربارهٔ رد یا تغییر رزرو — در اپ به کارمند نشان داده می‌شود
-  statusNote      String?
+  statusNote           String?
   /// لغو از سمت تأمین‌کننده رسیده ولی مبلغ برگشتی قطعی نیست — هیچ اعتباری
   /// برنگشته و رزرو تا بررسی انسانی وارد تسویه نمی‌شود
-  refundReviewRequired Boolean @default(false)
+  refundReviewRequired Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  employee       Employee          @relation(fields: [employeeId], references: [id])
-  allocation     WalletAllocation? @relation(fields: [allocationId], references: [id], onDelete: Restrict)
-  transaction    Transaction?      @relation(fields: [transactionId], references: [id])
-  intent         PaymentIntent?    @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  employee       Employee             @relation(fields: [employeeId], references: [id])
+  allocation     WalletAllocation?    @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  transaction    Transaction?         @relation(fields: [transactionId], references: [id])
+  intent         PaymentIntent?       @relation(fields: [intentId], references: [id], onDelete: Restrict)
   webhookEvents  GdsWebhookEvent[]
   refundActions  HotelRefundAction[]
   settlementItem SettlementItem?   @relation(fields: [settlementItemId], references: [id], onDelete: Restrict)
+  cancelRequests HotelCancelRequest[]
 
   @@index([employeeId, createdAt])
   @@index([settledAt])
@@ -952,7 +992,7 @@ model GatewayReview {
 /// هر رزرو (هتل یا پرواز) مشخصات مسافرانش را این‌جا upsert می‌کند؛ فیلدی که آن
 /// رزرو نداشته (مثلاً گذرنامه در رزرو هتل) دست نمی‌خورد.
 model Traveler {
-  id                     String    @id @default(uuid())
+  id                     String   @id @default(uuid())
   employeeId             String
   /// کد ملی — کلید یکتایی مسافر در دفترچهٔ هر کارمند
   nationalCode           String
@@ -975,9 +1015,9 @@ model Traveler {
   passportNumber         String?
   passportExpirationDate String?
   passportIssueCountry   String?
-  lastUsedAt             DateTime  @default(now())
-  createdAt              DateTime  @default(now())
-  employee               Employee  @relation(fields: [employeeId], references: [id])
+  lastUsedAt             DateTime @default(now())
+  createdAt              DateTime @default(now())
+  employee               Employee @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, nationalCode])
   @@index([employeeId, lastUsedAt])

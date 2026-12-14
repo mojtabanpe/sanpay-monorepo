@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
   BookingQuote,
+  BookingCancelRequestInfo,
   BookingReceipt,
   CreateBookingInput,
   HotelAvailability,
@@ -112,6 +113,14 @@ export class TourismService {
     return this.http.get(
       `/api/tourism/bookings/${encodeURIComponent(id)}/voucher`,
       { responseType: 'blob' },
+    );
+  }
+
+  /** درخواست کنسلی رزرو قطعی — پشتیبانی با هتل هماهنگ می‌کند */
+  requestCancel(bookingId: string): Observable<BookingCancelRequestInfo> {
+    return this.http.post<BookingCancelRequestInfo>(
+      `/api/tourism/bookings/${bookingId}/cancel-request`,
+      {},
     );
   }
 

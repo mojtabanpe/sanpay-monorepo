@@ -13,6 +13,11 @@ export const ADMIN_PERMISSION_GROUPS = [
   { resource: 'gateways', label: 'وضعیت درگاه‌ها', writable: false },
   { resource: 'settlements', label: 'تسویه‌ها', writable: true },
   { resource: 'bookings', label: 'رزرو هتل', writable: false },
+  {
+    resource: 'hotel-cancel-requests',
+    label: 'درخواست‌های کنسلی',
+    writable: true,
+  },
   { resource: 'flight-bookings', label: 'رزرو پرواز', writable: false },
   { resource: 'tourism-split', label: 'تفکیک پرداخت گردشگری', writable: false },
 ] as const;

@@ -30,6 +30,8 @@ import { FlightBookingFulfiller } from './flights/flight-booking.fulfiller';
 import { HotelBookingFulfiller } from './hotel-booking.fulfiller';
 import { UpgModule } from '../upg/upg.module';
 import { VoucherService } from './voucher/voucher.service';
+import { HotelCancelService } from './hotel-cancel.service';
+import { HotelCancelAdminController } from './hotel-cancel.controller';
 
 @Module({
   imports: [UpgModule],
@@ -39,10 +41,12 @@ import { VoucherService } from './voucher/voucher.service';
     FlightsController,
     HotelyarRecoveryController,
     HotelRefundController,
+    HotelCancelAdminController,
   ],
   providers: [
     TourismService,
     TravelersService,
+    HotelCancelService,
     TourismWebhookService,
     HotelyarStatusSync,
     HotelyarRecoveryService,

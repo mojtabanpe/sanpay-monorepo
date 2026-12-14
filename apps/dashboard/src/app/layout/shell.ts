@@ -137,6 +137,11 @@ const NAV: NavItem[] = [
     icon: 'M3 20V8l9-4 9 4v12M3 20h18M9 20v-6h6v6',
   },
   {
+    path: '/hotel-cancel-requests',
+    label: 'درخواست‌های کنسلی',
+    icon: 'M3 20V8l9-4 9 4v12M3 20h18M9 11l6 6m0-6-6 6',
+  },
+  {
     path: '/flight-bookings',
     label: 'رزرو پرواز',
     icon: 'M22 2 9 15M15 2l7 0 0 7M13 6 4 3l-2 2 7 5M18 11l3 7-2 2-5-9',

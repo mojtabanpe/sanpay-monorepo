@@ -1,0 +1,142 @@
+import { Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { BookingReceipt } from '@sanpay/models';
+import { of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+
+// The tourism applet is lazy-loaded; load the page through its routes.
+async function loadMyBookings() {
+  const { TourismService, tourismRoutes } = await import(
+    '@sanpay/applets/tourism'
+  );
+  const route = tourismRoutes.find((r) => r.path === 'bookings');
+  if (!route?.loadComponent) throw new Error('bookings route is not lazy');
+  const Page = (await route.loadComponent()) as Type<unknown>;
+  return { TourismService, Page };
+}
+
+const base: BookingReceipt = {
+  id: 'b1',
+  referenceNo: '48213907',
+  status: 'CONFIRMED',
+  providerName: 'هتل‌یار',
+  hotelName: 'هتل نمونه',
+  roomType: 'دو تخته',
+  checkin: '2099-01-10',
+  checkout: '2099-01-12',
+  nights: 2,
+  guestName: 'مسافر آزمایشی',
+  amount: 10_000_000,
+  walletName: 'گردشگری',
+  remainingAfter: 0,
+  createdAt: '2026-12-01T10:00:00Z',
+};
+
+describe('hotel cancel request', () => {
+  async function render(bookings: BookingReceipt[], requestCancel = vi.fn()) {
+    const { TourismService, Page } = await loadMyBookings();
+    TestBed.configureTestingModule({
+      imports: [Page],
+      providers: [
+        provideRouter([]),
+        {
+          provide: TourismService,
+          useValue: { myBookings: () => of(bookings), requestCancel },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(Page);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const button = (text: string, scope: ParentNode = document) =>
+      Array.from(scope.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes(text),
+      );
+    return { fixture, root, button, requestCancel };
+  }
+
+  afterEach(() => document.body.replaceChildren());
+
+  it('shows the cancel button only for a future CONFIRMED booking', async () => {
+    const { root, button } = await render([
+      base,
+      { ...base, id: 'b2', status: 'PENDING' },
+      { ...base, id: 'b3', checkin: '2020-01-01', checkout: '2020-01-03' },
+    ]);
+    const buttons = Array.from(root.querySelectorAll('button')).filter((b) =>
+      b.textContent?.includes('کنسل کردن رزرو'),
+    );
+    expect(buttons.length).toBe(1);
+    expect(button('کنسل کردن رزرو', root)).toBeTruthy();
+  });
+
+  it('asks «مطمئنید؟» first and only then sends the request', async () => {
+    const requestCancel = vi.fn(() =>
+      of({
+        status: 'PENDING' as const,
+        createdAt: '2026-12-14T10:00:00Z',
+        decidedAt: null,
+        note: null,
+        refundAmount: null,
+      }),
+    );
+    const { fixture, root, button } = await render([base], requestCancel);
+    button('کنسل کردن رزرو', root)!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.body.textContent).toContain('مطمئنید؟');
+    expect(requestCancel).not.toHaveBeenCalled();
+
+    button('بله، کنسل شود')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(requestCancel).toHaveBeenCalledWith('b1');
+    expect(root.textContent).toContain('در حال کنسل شدن');
+    expect(button('کنسل کردن رزرو', root)).toBeUndefined();
+  });
+
+  it('keeps the sheet open with the server message on failure', async () => {
+    const requestCancel = vi.fn(() =>
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { message: 'تاریخ ورود گذشته و رزرو قابل کنسلی نیست' },
+          }),
+      ),
+    );
+    const { fixture, root, button } = await render([base], requestCancel);
+    button('کنسل کردن رزرو', root)!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button('بله، کنسل شود')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.body.textContent).toContain(
+      'تاریخ ورود گذشته و رزرو قابل کنسلی نیست',
+    );
+    expect(root.textContent).not.toContain('در حال کنسل شدن');
+  });
+
+  it('labels canceled bookings «کنسل شد» and voided requests «باطل شد»', async () => {
+    const { root } = await render([
+      { ...base, status: 'CANCELED', refundedAmount: 7_000_000 },
+      {
+        ...base,
+        id: 'b2',
+        cancelRequest: {
+          status: 'REJECTED',
+          createdAt: '2026-12-10T10:00:00Z',
+          decidedAt: '2026-12-11T10:00:00Z',
+          note: 'هتل نپذیرفت',
+          refundAmount: null,
+        },
+      },
+    ]);
+    expect(root.textContent).toContain('کنسل شد');
+    expect(root.textContent).toContain('درخواست کنسلی باطل شد');
+    expect(root.textContent).toContain('هتل نپذیرفت');
+  });
+});
