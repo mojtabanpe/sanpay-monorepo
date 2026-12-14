@@ -447,7 +447,7 @@ test('unknown refund amount: shown canceled, flagged, and no manual refund allow
     action: 'change',
     detail: { reservationId: 777, changeId: 9, report: cancelReport({}) },
   });
-  let booking = db.bookings.get('b1');
+  const booking = db.bookings.get('b1');
   assert.equal(booking.status, 'CANCELED');
   assert.equal(booking.refundReviewRequired, true);
   assert.equal(booking.refundedAmount, null);
