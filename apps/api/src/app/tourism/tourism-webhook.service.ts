@@ -2,16 +2,29 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { HotelBooking } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
+import { Tx } from '../upg/upg.types';
 import { providerRial } from './providers/money';
 import {
   GdsReserveReport,
   GdsWebhookEventPayload,
 } from './providers/hotelyar/gds.types';
+import {
+  CANCEL_ACTIONS,
+  HotelyarCancelDecision,
+  decideCancellation,
+} from './providers/hotelyar/hotelyar-cancel';
+
+/** اکشنی که نمی‌شناسیم — ۲۰۰ می‌گیرد ولی پردازش‌شده علامت نمی‌خورد */
+export class UnhandledWebhookAction extends Error {
+  constructor(readonly action: string) {
+    super(`اکشن ناشناختهٔ webhook: ${action}`);
+  }
+}
 
 /** نتیجه‌ای که به هتل‌یار برمی‌گردانیم — فقط برای لاگ خودشان */
 export interface WebhookResult {
   received: true;
-  status: 'processed' | 'duplicate' | 'unmatched';
+  status: 'processed' | 'duplicate' | 'unmatched' | 'unhandled';
 }
 
 /**
@@ -88,6 +101,16 @@ export class TourismWebhookService {
       await this.apply(action, payload, booking);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (error instanceof UnhandledWebhookAction) {
+        this.logger.warn(
+          `${message} — رزرو ${reservationId}؛ ذخیره شد برای بررسی`,
+        );
+        await this.prisma.gdsWebhookEvent.update({
+          where: { id: event.id },
+          data: { error: message, bookingId: booking.id },
+        });
+        return { received: true, status: 'unhandled' };
+      }
       this.logger.error(
         `پردازش رویداد ${action} رزرو ${reservationId} شکست خورد: ${message}`,
       );
@@ -113,6 +136,18 @@ export class TourismWebhookService {
   ): Promise<void> {
     const report = payload.detail.report;
 
+    if (CANCEL_ACTIONS.has(action.toLowerCase())) {
+      const decision = decideCancellation(report, booking.amount, true);
+      await this.applyProviderCancel(
+        booking,
+        decision.kind === 'none'
+          ? { kind: 'review', reason: 'لغو از سمت هتل‌یار — نیازمند بررسی' }
+          : decision,
+        `webhook:${action}`,
+      );
+      return;
+    }
+
     switch (action) {
       case 'reserve': {
         // رزرو آفلاین تأیید شد. اگر قبلاً کنسل/رد شده، تأیید دیرهنگام را
@@ -123,8 +158,17 @@ export class TourismWebhookService {
           );
           return;
         }
-        await this.prisma.hotelBooking.update({
-          where: { id: booking.id },
+        // گزارشِ همراه «reserve» ممکن است خودش لغو را نشان دهد
+        const decision = decideCancellation(report, booking.amount);
+        if (decision.kind !== 'none') {
+          await this.applyProviderCancel(booking, decision, 'webhook:reserve');
+          return;
+        }
+        await this.prisma.hotelBooking.updateMany({
+          where: {
+            id: booking.id,
+            status: { notIn: ['REJECTED', 'CANCELED'] },
+          },
           data: {
             status: 'CONFIRMED',
             payable: hotelPrice(report) ?? booking.payable,
@@ -135,17 +179,23 @@ export class TourismWebhookService {
       }
 
       case 'reserve_reject': {
-        await this.settleAsFailed(
+        // رد قبل از اقامت: جریمه‌ای در کار نیست، کل مبلغ برمی‌گردد
+        await this.applyProviderCancel(
           booking,
+          {
+            kind: 'refund',
+            refund: booking.amount,
+            reason: payload.detail.message ?? 'هتل ظرفیت کافی نداشت',
+          },
+          'webhook:reserve_reject',
           'REJECTED',
-          booking.amount,
-          payload.detail.message ?? 'هتل ظرفیت کافی نداشت',
         );
         return;
       }
 
       case 'change': {
-        if (!isCancellation(report)) {
+        const decision = decideCancellation(report, booking.amount);
+        if (decision.kind === 'none') {
           // تغییری غیر از کنسلی (مثلاً جابه‌جایی اتاق) — فقط بدهی به هتل‌یار
           // به‌روز می‌شود؛ مبلغ کارمند بدون تصمیم انسانی دست نمی‌خورد.
           await this.prisma.hotelBooking.update({
@@ -157,76 +207,183 @@ export class TourismWebhookService {
           });
           return;
         }
-        // جریمهٔ کنسلی سهم هتل است؛ فقط totalReturnToCustomer به کیف پول برمی‌گردد
-        const refund = returnToCustomer(report) ?? booking.amount;
-        await this.settleAsFailed(booking, 'CANCELED', refund, 'رزرو کنسل شد');
+        await this.applyProviderCancel(booking, decision, 'webhook:change');
         return;
       }
 
       default:
-        this.logger.warn(`اکشن ناشناختهٔ webhook: ${action}`);
+        // عمداً «پردازش‌شده» علامت نمی‌خورد: رویداد با خطا می‌ماند تا دیده شود
+        // و همگام‌سازی دوره‌ای وضعیت واقعی رزرو را از report بخواند.
+        throw new UnhandledWebhookAction(action);
     }
   }
 
   /**
-   * رزرو به وضعیت پایانیِ ناموفق می‌رود و اعتبار (یا بخش قابل‌برگشتش) به کیف
-   * پول برمی‌گردد. `refundedAmount` نگهبان یکتایی است: اگر پر باشد یعنی
-   * برگشت قبلاً انجام شده و رویداد تکراری نباید دوباره اعتبار بریزد.
+   * اعمال لغو/رد از سمت تأمین‌کننده — مشترک webhook و همگام‌سازی دوره‌ای.
+   *
+   * ایمنی پول:
+   * - **ادعای اتمی**: داخل همان تراکنش DB، اول با `updateMany` شرطی
+   *   (`refundedAmount IS NULL` و وضعیت غیرپایانی) رزرو را «می‌گیریم». در
+   *   PostgreSQL قفل سطر تا پایان تراکنش می‌ماند و تراکنش هم‌زمانِ دوم بعد از
+   *   آزادشدن قفل شرط را دوباره می‌سنجد و صفر سطر می‌گیرد؛ پس برگشت مضاعف —
+   *   چه از دو webhook هم‌زمان، چه webhook + همگام‌سازی — ممکن نیست.
+   * - `review`: وضعیت «لغو شده» ولی هیچ اعتباری برنمی‌گردد،
+   *   `refundReviewRequired` روشن می‌شود و رزرو از تسویه بیرون می‌ماند.
+   *
+   * @returns true اگر همین فراخوانی رزرو را تغییر داد
    */
-  private async settleAsFailed(
+  async applyProviderCancel(
     booking: HotelBooking,
-    status: 'REJECTED' | 'CANCELED',
-    refundRaw: bigint | number,
-    note: string,
-  ): Promise<void> {
-    const alreadyRefunded = booking.refundedAmount !== null;
+    decision: Exclude<HotelyarCancelDecision, { kind: 'none' }>,
+    source: string,
+    status: 'REJECTED' | 'CANCELED' = 'CANCELED',
+  ): Promise<boolean> {
     // رزروی که هرگز پولش کسر نشده چیزی برای برگشت ندارد: رزروهای قبل از UPG
     // با transactionId، و رزروهای UPG از وقتی از AWAITING_PAYMENT بیرون آمده‌اند
     const paid =
       booking.transactionId !== null ||
       (booking.intentId !== null && booking.status !== 'AWAITING_PAYMENT');
-    const refundable = paid && !alreadyRefunded;
-    const refund = clamp(BigInt(Math.trunc(Number(refundRaw))), booking.amount);
-    const description = `${note} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
 
-    await this.prisma.$transaction(async (tx) => {
-      if (refundable && refund > 0n && booking.intentId) {
-        // UPG: اول سهم کارت (به کیف پول شخصی، قابل بازگشت به کارت)، بعد اعتبار
-        await this.upg.refund(booking.intentId, refund, description, tx);
-      } else if (refundable && refund > 0n && booking.allocationId) {
-        // رزروهای قبل از UPG
-        const allocation = await tx.walletAllocation.findUniqueOrThrow({
-          where: { id: booking.allocationId },
-        });
-        // spent هرگز نباید منفی شود؛ اگر شد یعنی جای دیگری حساب خراب است
-        const back = refund > allocation.spent ? allocation.spent : refund;
-        await tx.walletAllocation.update({
-          where: { id: allocation.id },
-          data: { spent: allocation.spent - back },
-        });
-        await tx.transaction.create({
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.hotelBooking.updateMany({
+        where: {
+          id: booking.id,
+          refundedAmount: null,
+          status: { notIn: ['REJECTED', 'CANCELED'] },
+        },
+        data: { refundedAmount: 0n },
+      });
+      if (claimed.count === 0) {
+        this.logger.warn(
+          `لغو رزرو ${booking.referenceNo} از ${source} تکراری بود — بدون تغییر`,
+        );
+        return false;
+      }
+
+      if (decision.kind === 'review') {
+        await tx.hotelBooking.update({
+          where: { id: booking.id },
           data: {
-            type: 'REFUND',
-            amount: back,
-            employeeId: booking.employeeId,
-            allocationId: allocation.id,
-            note: description,
+            status,
+            canceledAt: new Date(),
+            statusNote: decision.reason,
+            refundedAmount: null,
+            refundReviewRequired: true,
           },
         });
+        this.logger.warn(
+          `رزرو ${booking.referenceNo} از ${source} لغو شد ولی مبلغ برگشتی نامعلوم است — منتظر بررسی`,
+        );
+        return true;
       }
+
+      const refund = paid ? clamp(decision.refund, booking.amount) : 0n;
+      const description = `${decision.reason} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+      const refunded = await this.creditBack(tx, booking, refund, description);
 
       await tx.hotelBooking.update({
         where: { id: booking.id },
         data: {
           status,
           canceledAt: new Date(),
-          statusNote: note,
+          statusNote: decision.reason,
           // بدهی به هتل‌یار بابت رزرو ناموفق، جریمهٔ کنسلی است نه کل مبلغ
-          payable: booking.amount - refund,
-          refundedAmount: refundable ? refund : (booking.refundedAmount ?? 0n),
+          payable: booking.amount - clamp(decision.refund, booking.amount),
+          refundedAmount: refunded,
+          refundReviewRequired: false,
         },
       });
+      return true;
     });
+  }
+
+  /**
+   * بازیابی دستی رزروی که `refundReviewRequired` دارد، با مبلغی که انسان
+   * از روی گزارش هتل‌یار تأیید کرده. همان نگهبان اتمی را دارد.
+   */
+  async resolveReview(
+    bookingId: string,
+    refund: bigint,
+    note: string,
+  ): Promise<bigint> {
+    return this.prisma.$transaction(async (tx) => {
+      const booking = await tx.hotelBooking.findUniqueOrThrow({
+        where: { id: bookingId },
+      });
+      if (refund < 0n || refund > booking.amount) {
+        throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
+      }
+      const claimed = await tx.hotelBooking.updateMany({
+        where: {
+          id: bookingId,
+          refundReviewRequired: true,
+          refundedAmount: null,
+        },
+        data: { refundedAmount: 0n },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException(
+          'این رزرو منتظر بررسی نیست یا قبلاً تعیین تکلیف شده',
+        );
+      }
+      const description = `${note} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+      const refunded = await this.creditBack(tx, booking, refund, description);
+      await tx.hotelBooking.update({
+        where: { id: bookingId },
+        data: {
+          payable: booking.amount - refund,
+          refundedAmount: refunded,
+          refundReviewRequired: false,
+          statusNote: note,
+        },
+      });
+      return refunded;
+    });
+  }
+
+  /**
+   * برگشت پول به همان منابعی که پرداخت شده. UPG: سهم هر کیف پول رفاهی به
+   * همان کیف و سهم درگاه به کیف پول شخصی (نقدی)؛ سقف هر منبع، خالصِ پرداخت
+   * همان منبع در همین intent است، پس هرگز بیش از پرداختی برنمی‌گردد.
+   */
+  private async creditBack(
+    tx: Tx,
+    booking: HotelBooking,
+    refund: bigint,
+    description: string,
+  ): Promise<bigint> {
+    if (refund <= 0n) {
+      return 0n;
+    }
+    if (booking.intentId) {
+      return this.upg.refund(booking.intentId, refund, description, tx);
+    }
+    if (booking.transactionId && booking.allocationId) {
+      // رزروهای قبل از UPG
+      const allocation = await tx.walletAllocation.findUniqueOrThrow({
+        where: { id: booking.allocationId },
+      });
+      // spent هرگز نباید منفی شود؛ اگر شد یعنی جای دیگری حساب خراب است
+      const back = refund > allocation.spent ? allocation.spent : refund;
+      if (back <= 0n) {
+        return 0n;
+      }
+      await tx.walletAllocation.update({
+        where: { id: allocation.id },
+        data: { spent: { decrement: back } },
+      });
+      await tx.transaction.create({
+        data: {
+          type: 'REFUND',
+          amount: back,
+          employeeId: booking.employeeId,
+          allocationId: allocation.id,
+          note: description,
+        },
+      });
+      return back;
+    }
+    return 0n;
   }
 
   /**
@@ -250,23 +407,6 @@ export class TourismWebhookService {
     }
     return this.prisma.hotelBooking.findUnique({ where: { referenceNo } });
   }
-}
-
-/** آخرین سطر changesLog کنسلی است؟ (operation = 1) */
-function isCancellation(report: GdsReserveReport | undefined): boolean {
-  const changes = lastChange(report)?.detail?.changes ?? [];
-  return changes.some((change) => Number(change.operation) === 1);
-}
-
-/** مبالغ webhook هتل‌یار ریال‌اند، مثل خود سامانه */
-function returnToCustomer(report: GdsReserveReport | undefined): number | null {
-  const value = lastChange(report)?.detail?.price?.totalReturnToCustomer;
-  return typeof value === 'number' ? providerRial(value) : null;
-}
-
-function lastChange(report: GdsReserveReport | undefined) {
-  const log = report?.changesLog ?? [];
-  return log.length > 0 ? log[log.length - 1] : undefined;
 }
 
 function hotelPrice(report: GdsReserveReport | undefined): bigint | null {

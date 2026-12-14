@@ -14,6 +14,12 @@ import { GdsClient } from './providers/hotelyar/gds.types';
 import { HotelyarProvider } from './providers/hotelyar/hotelyar.provider';
 import { TourismWebhookController } from './tourism-webhook.controller';
 import { TourismWebhookService } from './tourism-webhook.service';
+import { HotelyarStatusSync } from './hotelyar-status-sync.service';
+import {
+  HotelyarRecoveryController,
+  HotelyarRecoveryService,
+} from './hotelyar-recovery.controller';
+import { AdminJwtGuard } from '../admin/admin-jwt.guard';
 import { TourismController } from './tourism.controller';
 import { TourismService } from './tourism.service';
 import { TravelersService } from './travelers.service';
@@ -24,11 +30,19 @@ import { UpgModule } from '../upg/upg.module';
 
 @Module({
   imports: [UpgModule],
-  controllers: [TourismController, TourismWebhookController, FlightsController],
+  controllers: [
+    TourismController,
+    TourismWebhookController,
+    FlightsController,
+    HotelyarRecoveryController,
+  ],
   providers: [
     TourismService,
     TravelersService,
     TourismWebhookService,
+    HotelyarStatusSync,
+    HotelyarRecoveryService,
+    AdminJwtGuard,
     HotelProviderRouter,
     HotelyarProvider,
     Eghamat24Provider,

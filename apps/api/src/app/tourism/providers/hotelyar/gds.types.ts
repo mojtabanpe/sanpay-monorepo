@@ -278,4 +278,9 @@ export abstract class GdsClient {
   abstract getHotelImages(hotelId: number): Promise<GdsHotelImage[]>;
   abstract searchHotel(params: GdsSearchParams): Promise<GdsSearchResult[]>;
   abstract book(request: GdsBookRequest): Promise<GdsBookResponse>;
+  /**
+   * وضعیت فعلی یک رزرو (متد `report` داکیومنت v6.3) — فقط خواندنی.
+   * null یعنی هتل‌یار رزروی با این شناسه برنگرداند.
+   */
+  abstract report(reservationId: string): Promise<GdsReserveReport | null>;
 }

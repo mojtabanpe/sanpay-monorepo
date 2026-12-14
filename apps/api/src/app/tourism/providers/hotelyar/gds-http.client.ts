@@ -13,6 +13,7 @@ import {
   GdsHotel,
   GdsHotelImage,
   GdsLoginResponse,
+  GdsReserveReport,
   GdsSearchParams,
   GdsSearchResult,
 } from './gds.types';
@@ -121,6 +122,32 @@ export class GdsHttpClient extends GdsClient {
 
   async book(request: GdsBookRequest): Promise<GdsBookResponse> {
     return this.call<GdsBookResponse>('book', { ...request });
+  }
+
+  /**
+   * استعلام وضعیت رزرو. نام و شکل ورودی (`reservationId`) از روی تایپ پاسخ
+   * webhook (که «خروجی متد report» است) برداشته شده و هنوز با مستند v6.3
+   * روی سرور واقعی تطبیق داده نشده؛ همگام‌سازی پیش‌فرض خاموش است و حالت
+   * dry-run برای همین تطبیق است. پاسخ آرایه یا شیء را می‌پذیرد.
+   */
+  async report(reservationId: string): Promise<GdsReserveReport | null> {
+    const response = await this.call<GdsReserveReport | GdsReserveReport[]>(
+      'report',
+      {
+        reservationId: Number(reservationId) || reservationId,
+        lang: this.lang,
+      },
+    );
+    const list = Array.isArray(response)
+      ? response
+      : response
+        ? [response]
+        : [];
+    return (
+      list.find(
+        (item) => String(item?.reservationId) === String(reservationId),
+      ) ?? (list.length === 1 ? list[0] : null)
+    );
   }
 
   /** یک فراخوانی GDS با تزریق sessionId و یک‌بار تلاش مجدد در صورت انقضای سشن */

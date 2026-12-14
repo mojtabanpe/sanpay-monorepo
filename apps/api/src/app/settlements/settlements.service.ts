@@ -819,6 +819,8 @@ export class SettlementsService {
               settlementItemId: null,
               payable: { gt: 0 },
               status: { in: ['CONFIRMED', 'CANCELED'] },
+              // لغوی که مبلغ برگشتی‌اش نامعلوم است تا بررسی انسانی پرداخت نمی‌شود
+              refundReviewRequired: false,
             },
             orderBy: { createdAt: 'asc' },
           });
