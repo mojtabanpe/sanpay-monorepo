@@ -61,7 +61,7 @@ export class MyBookingsPage {
   protected readonly error = signal(false);
   protected readonly supportPhone = inject(TOURISM_SUPPORT_PHONE);
   protected readonly supportTel = supportTelHref(this.supportPhone);
-  /** شناسهٔ رزروی که واچرش در حال دریافت است */
+  /** شناسهٔ رزروی که رسیدش در حال دریافت است */
   protected readonly downloading = signal<string | null>(null);
   protected readonly downloadError = signal<string | null>(null);
 
@@ -143,7 +143,7 @@ export class MyBookingsPage {
     this.downloadError.set(null);
     try {
       const pdf = await firstValueFrom(this.tourism.hotelVoucher(booking.id));
-      saveBlob(pdf, `sanpay-voucher-${booking.referenceNo}.pdf`);
+      saveBlob(pdf, `sanpay-receipt-${booking.referenceNo}.pdf`);
     } catch {
       this.downloadError.set(booking.id);
     } finally {

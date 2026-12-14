@@ -120,7 +120,7 @@ describe('booking cards: follow-up phone and PDF download', () => {
     expect(tel.getAttribute('href')).toBe('tel:+989131786770');
     expect(tel.textContent?.trim()).toBe('09131786770');
     expect(el.textContent).not.toContain('هتل‌یار');
-    // فقط رزرو قطعی دکمهٔ واچر دارد
+    // فقط رزرو قطعی دکمهٔ رسید دارد
     expect(el.querySelectorAll('[data-testid="download-voucher"]').length).toBe(
       1,
     );
@@ -138,7 +138,7 @@ describe('booking cards: follow-up phone and PDF download', () => {
     expect(tel.getAttribute('href')).toBe('tel:+989120000000');
   });
 
-  it('«دانلود واچر» fetches the PDF as a blob and saves it', async () => {
+  it('«دانلود رسید» fetches the PDF as a blob and saves it', async () => {
     const { fixture, http, el } = await render('bookings');
     http.expectOne('/api/tourism/bookings').flush([HOTEL]);
     await fixture.whenStable();
@@ -146,13 +146,13 @@ describe('booking cards: follow-up phone and PDF download', () => {
     const button = el.querySelector(
       '[data-testid="download-voucher"]',
     ) as HTMLButtonElement;
-    expect(button.textContent?.trim()).toBe('دانلود واچر');
+    expect(button.textContent?.trim()).toBe('دانلود رسید');
     button.click();
     const req = http.expectOne('/api/tourism/bookings/b1/voucher');
     expect(req.request.responseType).toBe('blob');
     req.flush(new Blob(['%PDF-'], { type: 'application/pdf' }));
     await fixture.whenStable();
-    expect(saved).toEqual(['sanpay-voucher-48213907.pdf']);
+    expect(saved).toEqual(['sanpay-receipt-48213907.pdf']);
   });
 
   it('«دانلود بلیت» on a confirmed flight with tickets', async () => {

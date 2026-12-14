@@ -112,7 +112,7 @@ export class TourismController {
     return this.tourism.myBookings(employeeId(request));
   }
 
-  /** واچر PDF رزرو قطعی هتل — فقط رزرو خود کارمند */
+  /** رسید PDF رزرو قطعی هتل — فقط رزرو خود کارمند */
   @Get('bookings/:id/voucher')
   async voucher(
     @Req() request: Request,

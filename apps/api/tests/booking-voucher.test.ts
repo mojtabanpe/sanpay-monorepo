@@ -149,6 +149,7 @@ test('hotel voucher PDF: brand, tracking, hotel, dates, traveller and amount; no
     BRAND,
     '48213907',
     'هتل پارسیان آزادی',
+    'رسید رزرو هتل',
     'علی رضایی',
     'ریال',
     'تاریخ ورود',
@@ -163,6 +164,7 @@ test('hotel voucher PDF: brand, tracking, hotel, dates, traveller and amount; no
       `missing ${expected}`,
     );
   assertNoSupplier(text);
+  assert.ok(!all.includes('واچر'), 'employee-facing PDF must say رسید, not واچر');
   const raw = pdf.toString('latin1');
   assert.match(raw, /\/BaseFont \/[A-Z]{6}\+Vazirmatn-FD/);
   assert.ok(!/hotelyar|eghamat|grs/i.test(raw), 'supplier name in raw PDF');
@@ -224,7 +226,7 @@ test('hotel voucher: owner only (404 otherwise), confirmed only (409)', async ()
   const booking = { ...HOTEL, id: 'b1', employeeId: 'me' };
   const { svc, calls } = service(booking);
   const ok = await svc.hotelVoucher('me', 'b1');
-  assert.equal(ok.fileName, 'sanpay-voucher-48213907.pdf');
+  assert.equal(ok.fileName, 'sanpay-receipt-48213907.pdf');
   assert.deepEqual(calls[0], { id: 'b1', employeeId: 'me' });
   await assert.rejects(
     svc.hotelVoucher('someone-else', 'b1'),

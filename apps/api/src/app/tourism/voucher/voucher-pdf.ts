@@ -13,7 +13,7 @@ export function supportPhone(): string {
 
 /**
  * نام تأمین‌کننده‌ها نباید در سند مشتری بیاید. این فهرست آخرین سد است:
- * سازندهٔ واچر اصلاً نام تأمین‌کننده را نمی‌دهد، ولی اگر در دادهٔ دیگری (مثلاً
+ * سازندهٔ رسید اصلاً نام تأمین‌کننده را نمی‌دهد، ولی اگر در دادهٔ دیگری (مثلاً
  * نام اتاق یا توضیح) آمده باشد، این‌جا حذف می‌شود.
  */
 export const SUPPLIER_NAME_PATTERNS: readonly RegExp[] = [
@@ -46,7 +46,7 @@ export interface VoucherTable {
 }
 
 export interface VoucherDocument {
-  /** «واچر رزرو هتل» / «بلیت هواپیما» */
+  /** «رسید رزرو هتل» / «بلیت هواپیما» */
   title: string;
   /** شمارهٔ پیگیری صنعت‌پی */
   trackingNo: string;
@@ -104,7 +104,7 @@ const MUTED = '#6b7280';
 const LINE = '#e5e7eb';
 const BRAND_COLOR = '#0f766e';
 
-/** PDF راست‌به‌چپ واچر/بلیت با فونت فارسی جاسازی‌شده */
+/** PDF راست‌به‌چپ رسید/بلیت با فونت فارسی جاسازی‌شده */
 export function renderVoucherPdf(
   input: VoucherDocument,
 ): Promise<RenderedVoucher> {

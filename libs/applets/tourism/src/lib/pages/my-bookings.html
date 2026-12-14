@@ -136,12 +136,12 @@
           [disabled]="downloading() === booking.id"
           (click)="downloadVoucher(booking)"
         >
-          {{ downloading() === booking.id ? 'در حال آماده‌سازی…' : 'دانلود واچر'
+          {{ downloading() === booking.id ? 'در حال آماده‌سازی…' : 'دانلود رسید'
           }}
         </button>
         @if (downloadError() === booking.id) {
         <p class="text-destructive text-xs" role="alert">
-          دریافت واچر ناموفق بود؛ دوباره تلاش کنید.
+          دریافت رسید ناموفق بود؛ دوباره تلاش کنید.
         </p>
         } }
       </div>
