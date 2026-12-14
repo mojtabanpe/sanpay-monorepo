@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { HotelBooking } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
@@ -268,6 +273,8 @@ export class TourismWebhookService {
     source: string,
     evidence: { reservationId: string; report?: GdsReserveReport | null },
     status: 'REJECTED' | 'CANCELED' = 'CANCELED',
+    /** پنل ادمین: مبلغی که ادمین دید و تأیید کرد؛ اختلاف = برگشت کل تراکنش */
+    expectedRefund?: bigint,
   ): Promise<boolean> {
     assertProviderIdentity(booking, evidence.reservationId, evidence.report);
     // رزروی که هرگز پولش کسر نشده چیزی برای برگشت ندارد: رزروهای قبل از UPG
@@ -312,6 +319,7 @@ export class TourismWebhookService {
       const refund = paid ? clamp(decision.refund, booking.amount) : 0n;
       const description = `${decision.reason} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
       const refunded = await this.creditBack(tx, booking, refund, description);
+      assertExpected(refunded, expectedRefund);
 
       await tx.hotelBooking.update({
         where: { id: booking.id },
@@ -337,6 +345,8 @@ export class TourismWebhookService {
     bookingId: string,
     refund: bigint,
     note: string,
+    /** پنل ادمین: مبلغی که ادمین دید و تأیید کرد؛ اختلاف = برگشت کل تراکنش */
+    expectedRefund?: bigint,
   ): Promise<bigint> {
     return this.prisma.$transaction(async (tx) => {
       const booking = await tx.hotelBooking.findUniqueOrThrow({
@@ -360,6 +370,7 @@ export class TourismWebhookService {
       }
       const description = `${note} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
       const refunded = await this.creditBack(tx, booking, refund, description);
+      assertExpected(refunded, expectedRefund);
       await tx.hotelBooking.update({
         where: { id: bookingId },
         data: {
@@ -451,4 +462,16 @@ function clamp(value: bigint, max: bigint): bigint {
     return 0n;
   }
   return value > max ? max : value;
+}
+
+/**
+ * مبلغ واقعاً برگشتی باید همان باشد که ادمین در پیش‌نمایش تأیید کرد. خطا داخل
+ * `$transaction` همهٔ نوشتن‌ها (ادعا، کسر spent، تراکنش‌های REFUND) را برمی‌گرداند.
+ */
+function assertExpected(refunded: bigint, expected: bigint | undefined): void {
+  if (expected !== undefined && refunded !== expected) {
+    throw new ConflictException(
+      `مبلغ برگشتی (${refunded}) با پیش‌نمایش تأییدشده (${expected}) نمی‌خواند — هیچ پولی جابه‌جا نشد`,
+    );
+  }
 }

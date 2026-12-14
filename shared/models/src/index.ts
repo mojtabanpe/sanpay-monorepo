@@ -12,3 +12,4 @@ export * from './lib/upg.model';
 export * from './lib/upg-admin.model';
 export * from './lib/admin-permissions';
 export * from './lib/session-policy';
+export * from './lib/hotel-refund.model';

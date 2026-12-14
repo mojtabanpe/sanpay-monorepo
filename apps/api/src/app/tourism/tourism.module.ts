@@ -19,6 +19,8 @@ import {
   HotelyarRecoveryController,
   HotelyarRecoveryService,
 } from './hotelyar-recovery.controller';
+import { HotelRefundController } from './hotel-refund.controller';
+import { HotelRefundService } from './hotel-refund.service';
 import { AdminJwtGuard } from '../admin/admin-jwt.guard';
 import { TourismController } from './tourism.controller';
 import { TourismService } from './tourism.service';
@@ -35,6 +37,7 @@ import { UpgModule } from '../upg/upg.module';
     TourismWebhookController,
     FlightsController,
     HotelyarRecoveryController,
+    HotelRefundController,
   ],
   providers: [
     TourismService,
@@ -42,6 +45,7 @@ import { UpgModule } from '../upg/upg.module';
     TourismWebhookService,
     HotelyarStatusSync,
     HotelyarRecoveryService,
+    HotelRefundService,
     AdminJwtGuard,
     HotelProviderRouter,
     HotelyarProvider,

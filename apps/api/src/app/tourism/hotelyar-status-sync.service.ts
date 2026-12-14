@@ -38,6 +38,17 @@ export interface HotelyarSyncOutcome {
   error?: string;
 }
 
+export type HotelyarInspection =
+  | { result: 'unsupported' }
+  | { result: 'error'; error: string }
+  | { result: 'not-found' }
+  | { result: 'mismatch'; error: string; report: GdsReserveReport }
+  | {
+      result: 'ok';
+      report: GdsReserveReport;
+      decision: HotelyarCancelDecision;
+    };
+
 /** رزروهایی که هنوز ممکن است از سمت هتل‌یار لغو شوند */
 const OPEN_STATUSES = ['PENDING', 'CONFIRMED'] as const;
 /** تا این مدت بعد از تاریخ ورود هنوز وضعیت را می‌پرسیم */
@@ -132,6 +143,44 @@ export class HotelyarStatusSync {
     });
   }
 
+  /**
+   * استعلام فقط‌خواندنی یک رزرو از هتل‌یار: گزارش، تطبیق قطعی شناسه و تصمیم
+   * لغو. هیچ نوشتنی ندارد؛ همگام‌سازی و پنل استرداد ادمین هر دو از همین
+   * استفاده می‌کنند تا یک رزرو در دو جا دو جور قضاوت نشود.
+   */
+  async inspect(booking: HotelBooking): Promise<HotelyarInspection> {
+    if (booking.provider !== 'hy' || !booking.providerReserveId) {
+      return { result: 'unsupported' };
+    }
+    let report: GdsReserveReport | null;
+    try {
+      report = await this.gds.report(booking.providerReserveId);
+    } catch (error) {
+      return {
+        result: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+    if (!report) {
+      // نبودن رزرو در هتل‌یار لغو قطعی نیست — هرگز به اعتبار تبدیل نمی‌شود
+      return { result: 'not-found' };
+    }
+    try {
+      // گزارش باید قطعاً مال همین رزرو باشد، وگرنه هیچ اثری ندارد
+      assertProviderIdentity(booking, booking.providerReserveId, report);
+    } catch (error) {
+      if (error instanceof ProviderIdentityMismatch) {
+        return { result: 'mismatch', error: error.message, report };
+      }
+      throw error;
+    }
+    return {
+      result: 'ok',
+      report,
+      decision: decideCancellation(report, booking.amount),
+    };
+  }
+
   /** یک رزرو؛ با apply=false هیچ نوشتنی انجام نمی‌شود */
   async syncBooking(
     booking: HotelBooking,
@@ -144,35 +193,20 @@ export class HotelyarStatusSync {
       refund: null,
       providerStatus: null,
     };
-    if (booking.provider !== 'hy' || !booking.providerReserveId) {
+    const inspected = await this.inspect(booking);
+    if (inspected.result === 'unsupported') {
       return { ...base, result: 'no-change' };
     }
-
-    let report: GdsReserveReport | null;
-    try {
-      report = await this.gds.report(booking.providerReserveId);
-    } catch (error) {
+    if (inspected.result !== 'ok') {
       return {
         ...base,
-        result: 'error',
-        error: error instanceof Error ? error.message : String(error),
+        result: inspected.result,
+        ...('error' in inspected ? { error: inspected.error } : {}),
       };
     }
-    if (!report) {
-      // نبودن رزرو در هتل‌یار لغو قطعی نیست — هرگز به اعتبار تبدیل نمی‌شود
-      return { ...base, result: 'not-found' };
-    }
-    try {
-      // گزارش باید قطعاً مال همین رزرو باشد، وگرنه هیچ اثری ندارد
-      assertProviderIdentity(booking, booking.providerReserveId, report);
-    } catch (error) {
-      if (error instanceof ProviderIdentityMismatch) {
-        return { ...base, result: 'mismatch', error: error.message };
-      }
-      throw error;
-    }
-
-    const decision = decideCancellation(report, booking.amount);
+    const { report, decision } = inspected;
+    // providerReserveId در inspect قطعی شده است
+    const providerReserveId = booking.providerReserveId as string;
     const outcome: HotelyarSyncOutcome = {
       ...base,
       result: 'no-change',
@@ -193,13 +227,13 @@ export class HotelyarStatusSync {
       where: {
         action_reservationId_changeId: {
           action: 'sync_cancel',
-          reservationId: booking.providerReserveId,
+          reservationId: providerReserveId,
           changeId,
         },
       },
       create: {
         action: 'sync_cancel',
-        reservationId: booking.providerReserveId,
+        reservationId: providerReserveId,
         changeId,
         payload: report as object,
         bookingId: booking.id,
@@ -210,7 +244,7 @@ export class HotelyarStatusSync {
       booking,
       decision,
       'sync:report',
-      { reservationId: booking.providerReserveId, report },
+      { reservationId: providerReserveId, report },
     );
     await this.prisma.gdsWebhookEvent.update({
       where: { id: event.id },

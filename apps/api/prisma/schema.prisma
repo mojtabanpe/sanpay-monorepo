@@ -463,12 +463,47 @@ model HotelBooking {
   transaction    Transaction?      @relation(fields: [transactionId], references: [id])
   intent         PaymentIntent?    @relation(fields: [intentId], references: [id], onDelete: Restrict)
   webhookEvents  GdsWebhookEvent[]
+  refundActions  HotelRefundAction[]
   settlementItem SettlementItem?   @relation(fields: [settlementItemId], references: [id], onDelete: Restrict)
 
   @@index([employeeId, createdAt])
   @@index([settledAt])
   @@index([provider, providerReserveId])
   @@index([settlementItemId])
+}
+
+/// نتیجهٔ اقدام استرداد دستی از پنل ادمین
+enum HotelRefundActionResult {
+  STARTED
+  APPLIED
+  DUPLICATE
+  FAILED
+}
+
+/// ثبت هر اقدام استرداد رزرو هتل از پنل ادمین. یکتایی (رزرو، اثر انگشت
+/// پیش‌نمایش) جلوی اجرای دوبارهٔ همان تأیید را می‌گیرد؛ ادعای اتمی خود رزرو
+/// پشتوانهٔ نهایی در برابر برگشت مضاعف است.
+model HotelRefundAction {
+  id            String                  @id @default(uuid())
+  bookingId     String
+  adminId       String
+  adminUsername String
+  /// cancel = لغو و استرداد رزرو باز | resolve = تعیین تکلیف رزرو «نیازمند بررسی»
+  mode          String
+  fingerprint   String
+  /// مبلغ برگشتی که ادمین تأیید کرد (ریال)
+  plannedRefund BigInt
+  /// مبلغ واقعاً برگشتی (ریال)
+  refunded      BigInt?
+  result        HotelRefundActionResult @default(STARTED)
+  error         String?
+  createdAt     DateTime                @default(now())
+  finishedAt    DateTime?
+
+  booking HotelBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, fingerprint])
+  @@index([bookingId, createdAt])
 }
 
 // ─── تسویهٔ شبانه با بانکداری شرکتی تومان ────────────────────────────────────

@@ -1,0 +1,181 @@
+<section hlmCard class="w-full" dir="rtl" data-testid="hotel-refund-panel">
+  <div hlmCardHeader class="flex flex-row flex-wrap items-start justify-between gap-2">
+    <div>
+      <h2 hlmCardTitle>استعلام و استرداد هتل‌یار</h2>
+      <p hlmCardDescription>
+        پیگیری <span dir="ltr">{{ reference() }}</span> — همهٔ مبالغ به ریال و محاسبه سمت سرور
+      </p>
+    </div>
+    <div class="flex gap-2">
+      <button hlmBtn variant="outline" size="sm" [disabled]="loading() || running()" (click)="refresh()">
+        {{ loading() ? 'در حال استعلام…' : 'استعلام مجدد' }}
+      </button>
+      <button hlmBtn variant="ghost" size="sm" [disabled]="running()" (click)="closed.emit()">بستن</button>
+    </div>
+  </div>
+
+  <div hlmCardContent class="flex flex-col gap-4">
+    @if (error(); as message) {
+      <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ message }}</p></div>
+    }
+
+    @if (preview(); as p) {
+      <!-- رزرو و هتل‌یار -->
+      <div class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+        <div class="rounded-md border p-3">
+          <div class="mb-2 font-semibold">رزرو</div>
+          <dl class="grid grid-cols-2 gap-x-3 gap-y-1">
+            <dt class="text-muted-foreground">هتل</dt><dd class="font-medium">{{ p.booking.hotelName }}</dd>
+            <dt class="text-muted-foreground">اتاق</dt><dd>{{ p.booking.roomType }}</dd>
+            <dt class="text-muted-foreground">ورود</dt><dd>{{ jalali(p.booking.checkin) }} — {{ fa(p.booking.nights) }} شب</dd>
+            <dt class="text-muted-foreground">شناسهٔ هتل‌یار</dt><dd dir="ltr" class="text-end">{{ p.booking.providerReserveId ?? '—' }}</dd>
+            <dt class="text-muted-foreground">وضعیت</dt>
+            <dd>
+              <span hlmBadge variant="secondary">{{ statusLabels[p.booking.status] || p.booking.status }}</span>
+              @if (p.booking.refundReviewRequired) {
+                <span hlmBadge variant="destructive" class="ms-1">نیازمند بررسی</span>
+              }
+            </dd>
+            <dt class="text-muted-foreground">مبلغ پرداخت</dt><dd class="font-semibold">{{ rial(p.booking.amount) }}</dd>
+            <dt class="text-muted-foreground">برگشتی ثبت‌شده</dt><dd>{{ rial(p.booking.refundedAmount) }}</dd>
+            <dt class="text-muted-foreground">تسویه</dt><dd>{{ p.booking.settledAt ? jalali(p.booking.settledAt) : 'تسویه‌نشده' }}</dd>
+          </dl>
+        </div>
+        <div class="rounded-md border p-3">
+          <div class="mb-2 font-semibold">وضعیت هتل‌یار (فقط‌خواندنی)</div>
+          <dl class="grid grid-cols-2 gap-x-3 gap-y-1">
+            <dt class="text-muted-foreground">استعلام</dt><dd>{{ providerResult[p.provider.result] }}</dd>
+            <dt class="text-muted-foreground">وضعیت گزارش</dt><dd dir="ltr" class="text-end">{{ p.provider.status ?? '—' }}</dd>
+            <dt class="text-muted-foreground">تشخیص</dt><dd>{{ p.provider.decision ? decisionLabels[p.provider.decision] : '—' }}</dd>
+            <dt class="text-muted-foreground">جریمهٔ اعلامی</dt><dd>{{ p.provider.penalty === null ? 'اعلام نشده' : rial(p.provider.penalty) }}</dd>
+            <dt class="text-muted-foreground">کسر (نزد هتل‌یار)</dt><dd>{{ p.provider.deduction === null ? 'نامعلوم' : rial(p.provider.deduction) }}</dd>
+            <dt class="text-muted-foreground">برگشتی قطعی</dt><dd class="font-semibold">{{ p.provider.refund === null ? 'نامعلوم' : rial(p.provider.refund) }}</dd>
+            <dt class="text-muted-foreground">زمان استعلام</dt><dd>{{ jalaliTime(p.checkedAt) }}</dd>
+          </dl>
+          @if (p.provider.reason || p.provider.error) {
+            <p class="text-muted-foreground mt-2 text-xs">{{ p.provider.reason ?? p.provider.error }}</p>
+          }
+        </div>
+      </div>
+
+      <!-- منابع پرداخت -->
+      <div hlmTableContainer>
+        <table hlmTable class="w-full min-w-[36rem]">
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh>منبع / مقصد برگشت</th>
+              <th hlmTh>پرداخت</th>
+              <th hlmTh>برگشتی قبلی</th>
+              <th hlmTh>قابل برگشت</th>
+              <th hlmTh>استرداد پیشنهادی</th>
+            </tr>
+          </thead>
+          <tbody hlmTBody>
+            @for (s of p.sources; track $index) {
+              <tr hlmTr>
+                <td hlmTd>
+                  <div class="font-medium">{{ s.wallet }}</div>
+                  <div class="text-muted-foreground text-xs">{{ kindLabel(s.kind) }}</div>
+                </td>
+                <td hlmTd>{{ rial(s.paid) }}</td>
+                <td hlmTd>{{ rial(s.refunded) }}</td>
+                <td hlmTd>{{ rial(s.remaining) }}</td>
+                <td hlmTd class="font-semibold">{{ rial(s.planned) }}</td>
+              </tr>
+            } @empty {
+              <tr hlmTr>
+                <td hlmTd colspan="5" class="text-muted-foreground text-center">پرداختی برای این رزرو ثبت نشده</td>
+              </tr>
+            }
+            <tr hlmTr class="bg-muted/50 font-semibold">
+              <td hlmTd>جمع ({{ p.unit }})</td>
+              <td hlmTd>{{ rial(p.totals.paid) }}</td>
+              <td hlmTd>{{ rial(p.totals.refunded) }}</td>
+              <td hlmTd>{{ rial(p.totals.remaining) }}</td>
+              <td hlmTd>{{ rial(p.totals.planned) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      @if (stale(); as message) {
+        <div hlmAlert variant="destructive" data-testid="refund-stale">
+          <h3 hlmAlertTitle>اجرا متوقف شد</h3>
+          <p hlmAlertDescription>{{ message }} — اطلاعات بالا تازه‌سازی شد.</p>
+        </div>
+      }
+
+      @if (result(); as r) {
+        <div hlmAlert [variant]="r.outcome === 'applied' ? 'default' : 'destructive'" data-testid="refund-result">
+          <h3 hlmAlertTitle>{{ r.outcome === 'applied' ? 'استرداد انجام شد' : r.outcome === 'duplicate' ? 'بدون اثر (تکراری)' : 'ناموفق' }}</h3>
+          <p hlmAlertDescription>
+            {{ r.message }}
+            @if (r.refunded !== null) { — مبلغ واقعی برگشتی: {{ rial(r.refunded) }} }
+          </p>
+        </div>
+      }
+
+      @if (!p.allowed) {
+        <div hlmAlert data-testid="refund-blocked">
+          <h3 hlmAlertTitle>استرداد از این پنل ممکن نیست</h3>
+          <p hlmAlertDescription>{{ p.blockReason }}</p>
+        </div>
+      } @else if (!canWrite()) {
+        <div hlmAlert>
+          <p hlmAlertDescription>
+            استرداد {{ rial(p.totals.planned) }} مجاز است، ولی اجرای آن دسترسی «بررسی UPG (نوشتن)» می‌خواهد.
+          </p>
+        </div>
+      } @else if (!confirming()) {
+        <div class="flex justify-end">
+          <button hlmBtn data-testid="refund-start" [disabled]="loading() || running()" (click)="startConfirm()">
+            {{ p.mode === 'resolve' ? 'تعیین تکلیف و استرداد' : 'لغو و استرداد' }} {{ rial(p.totals.planned) }}
+          </button>
+        </div>
+      } @else {
+        <div class="rounded-md border-2 border-destructive p-3 text-sm" data-testid="refund-confirm">
+          <div class="mb-2 font-bold">تأیید نهایی استرداد — برگشت‌ناپذیر</div>
+          <ul class="list-inside list-disc space-y-1">
+            <li>هتل: <b>{{ p.booking.hotelName }}</b></li>
+            <li>پیگیری: <b dir="ltr">{{ p.booking.referenceNo }}</b> — هتل‌یار <span dir="ltr">{{ p.booking.providerReserveId }}</span></li>
+            <li>
+              {{ p.mode === 'resolve' ? 'رزرو قبلاً لغو شده؛ تعیین تکلیف مبلغ' : 'وضعیت رزرو «کنسل شده» می‌شود' }}
+              — مبلغ پرداخت {{ rial(p.booking.amount) }}، کسر {{ rial(p.provider.deduction) }}
+            </li>
+            @for (s of p.sources; track $index) {
+              @if (s.planned !== '0') {
+                <li>{{ rial(s.planned) }} ← {{ s.wallet }} ({{ kindLabel(s.kind) }})</li>
+              }
+            }
+            <li class="font-bold">جمع استرداد: {{ rial(p.totals.planned) }}</li>
+          </ul>
+          <p class="text-muted-foreground mt-2 text-xs">
+            پیش از اجرا وضعیت هتل‌یار، مبلغ و سهم‌ها دوباره تطبیق داده می‌شوند؛ هر تغییری اجرا را متوقف می‌کند.
+          </p>
+          <div class="mt-3 flex flex-wrap justify-end gap-2">
+            <button hlmBtn variant="outline" [disabled]="running()" (click)="confirming.set(false)">انصراف</button>
+            <button hlmBtn variant="destructive" data-testid="refund-execute" [disabled]="running()" (click)="execute()">
+              {{ running() ? 'در حال اجرا…' : 'تأیید و اجرا' }}
+            </button>
+          </div>
+        </div>
+      }
+
+      @if (p.actions.length > 0) {
+        <details class="text-sm">
+          <summary class="cursor-pointer font-semibold">سابقهٔ اقدام‌ها ({{ fa(p.actions.length) }})</summary>
+          <ul class="mt-2 space-y-1">
+            @for (a of p.actions; track $index) {
+              <li class="text-muted-foreground">
+                {{ jalaliTime(a.at) }} — <span dir="ltr">{{ a.admin }}</span> — {{ actionResult[a.result] }} —
+                تأییدشده {{ rial(a.plannedRefund) }}، واقعی {{ rial(a.refunded) }}
+              </li>
+            }
+          </ul>
+        </details>
+      }
+    } @else if (loading()) {
+      <p class="text-muted-foreground text-sm">در حال استعلام از هتل‌یار…</p>
+    }
+  </div>
+</section>
