@@ -12,6 +12,7 @@ import {
 import { RequestOtpDto } from '../src/app/auth/dto/login.dto';
 
 type Row = Record<string, any>;
+type EmployeeFixture = Row & { otp: { codeHash: string } | null };
 
 process.env.OTP_SECRET ||= 'test-only-otp-secret';
 
@@ -34,7 +35,7 @@ function setup(
   smsFails = false,
 ) {
   const companyMap = new Map(companies.map((c) => [c.id, c]));
-  const rows = employees.map((e, i) => ({
+  const rows = employees.map<EmployeeFixture>((e, i) => ({
     id: `e${i}`,
     nationalCode: NATIONAL,
     phone: PHONE,
