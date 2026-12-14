@@ -7,7 +7,11 @@ import {
 } from '../src/app/tourism/providers/hotelyar/hotelyar-cancel';
 import { GdsReserveReport } from '../src/app/tourism/providers/hotelyar/gds.types';
 import { TourismWebhookService } from '../src/app/tourism/tourism-webhook.service';
-import { HotelyarStatusSync } from '../src/app/tourism/hotelyar-status-sync.service';
+import {
+  HOTELYAR_SYNC_BATCH,
+  HotelyarStatusSync,
+} from '../src/app/tourism/hotelyar-status-sync.service';
+import { GdsHttpClient } from '../src/app/tourism/providers/hotelyar/gds-http.client';
 import { UpgService } from '../src/app/upg/upg.service';
 
 // ─── گزارش‌های نمونه ─────────────────────────────────────────────────────────
@@ -96,6 +100,7 @@ function matches(row: Row, where: Row): boolean {
       if ('in' in cond) return cond.in.includes(row[key]);
       if ('not' in cond) return row[key] !== cond.not;
       if ('gte' in cond) return row[key] >= cond.gte;
+      if ('gt' in cond) return row[key] > cond.gt;
     }
     return row[key] === cond;
   });
@@ -126,10 +131,19 @@ function createDb() {
         if (!row) throw new Error('not found');
         return { ...row };
       },
-      findMany: async ({ where }: any) =>
-        [...bookings.values()]
-          .filter((b) => matches(b, where))
-          .map((b) => ({ ...b })),
+      findMany: async ({ where, orderBy, take }: any) => {
+        let rows = [...bookings.values()].filter((b) => matches(b, where));
+        if (orderBy) {
+          const [[key, dir]] = Object.entries(orderBy) as [string, string][];
+          rows.sort(
+            (a, b) =>
+              (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0) *
+              (dir === 'desc' ? -1 : 1),
+          );
+        }
+        if (take !== undefined) rows = rows.slice(0, take);
+        return rows.map((b) => ({ ...b }));
+      },
       update: async ({ where, data }: any) => {
         const row = bookings.get(where.id)!;
         Object.assign(row, data);
@@ -485,4 +499,216 @@ test('sync: dry-run writes nothing; not-found and errors never credit', async ()
   const again = await sync.syncBooking(booking, true);
   assert.equal(again.result, 'duplicate');
   assert.equal(refunds(db).length, 2);
+});
+
+// ─── تطبیق قطعی شناسه ───────────────────────────────────────────────────────
+
+test('http report: only an exact reservationId match is accepted', async () => {
+  const client = (response: unknown) => {
+    const c: any = Object.create(GdsHttpClient.prototype);
+    c.lang = 2;
+    c.call = async () => response;
+    return c as GdsHttpClient;
+  };
+  // تک‌نتیجه با شناسهٔ دیگر یا بدون شناسه — رد
+  assert.equal(await client({ reservationId: 888 }).report('777'), null);
+  assert.equal(await client({ status: 'Canceled' }).report('777'), null);
+  assert.equal(await client([{ status: 'Canceled' }]).report('777'), null);
+  assert.equal(await client([]).report('777'), null);
+  assert.equal(await client(null).report('777'), null);
+  // تطبیق دقیق (عدد یا رشته) — پذیرفته، حتی بین چند نتیجه
+  assert.equal(
+    (await client({ reservationId: 777 }).report('777'))?.reservationId,
+    777,
+  );
+  const many = await client([
+    { reservationId: 1 },
+    { reservationId: '777', status: 'x' },
+  ]).report('777');
+  assert.equal(many?.status, 'x');
+});
+
+test('sync: a report for another or unknown reservation never moves money', async () => {
+  for (const report of [
+    { ...cancelReport({ totalReturnToCustomer: 1000 }), reservationId: 888 },
+    {
+      ...cancelReport({ totalReturnToCustomer: 1000 }),
+      reservationId: undefined as any,
+    },
+    { ...cancelReport({ totalReturnToCustomer: 1000 }), externalId: 'OTHER' },
+  ]) {
+    const db = createDb();
+    seedMixed(db);
+    const { sync } = services(db, report);
+    const booking = { ...db.bookings.get('b1') };
+    const outcome = await sync.syncBooking(booking, true);
+    assert.equal(outcome.result, 'mismatch');
+    assert.equal(db.bookings.get('b1').status, 'PENDING');
+    assert.equal(db.bookings.get('b1').refundedAmount, null);
+    assert.equal(db.events.size, 0);
+    assert.deepEqual(refunds(db), []);
+  }
+});
+
+test('webhook: mismatched or id-less report is stored unprocessed, no effect', async () => {
+  for (const report of [
+    { ...cancelReport({ totalReturnToCustomer: 1000 }), reservationId: 888 },
+    {
+      ...cancelReport({ totalReturnToCustomer: 1000 }),
+      reservationId: undefined as any,
+    },
+    { ...cancelReport({ totalReturnToCustomer: 1000 }), externalId: 'OTHER' },
+  ]) {
+    for (const action of ['change', 'reserve_cancel', 'reserve']) {
+      const db = createDb();
+      seedMixed(db);
+      const { webhook } = services(db);
+      const result = await webhook.handle({
+        action,
+        detail: { reservationId: 777, changeId: 9, report },
+      });
+      assert.equal(result.status, 'mismatch', action);
+      const event = [...db.events.values()][0];
+      assert.equal(event.processedAt, null);
+      assert.match(event.error, /تطبیق/);
+      const booking = db.bookings.get('b1');
+      assert.equal(booking.status, 'PENDING');
+      assert.equal(booking.payable, 900n);
+      assert.deepEqual(refunds(db), []);
+    }
+  }
+});
+
+test('applyProviderCancel itself refuses without an exact identity', async () => {
+  const db = createDb();
+  seedMixed(db);
+  const { webhook } = services(db);
+  const booking = { ...db.bookings.get('b1') };
+  const decision = { kind: 'refund' as const, refund: 1000n, reason: 't' };
+  await assert.rejects(
+    webhook.applyProviderCancel(booking, decision, 'test', {
+      reservationId: '888',
+    }),
+  );
+  await assert.rejects(
+    webhook.applyProviderCancel(booking, decision, 'test', {
+      reservationId: '777',
+      report: { reservationId: 888 },
+    }),
+  );
+  // رزرو بدون شناسهٔ هتل‌یار فقط با externalId گزارش
+  db.bookings.get('b1').providerReserveId = null;
+  const legacy = { ...db.bookings.get('b1') };
+  await assert.rejects(
+    webhook.applyProviderCancel(legacy, decision, 'test', {
+      reservationId: '777',
+    }),
+  );
+  assert.deepEqual(refunds(db), []);
+  assert.equal(
+    await webhook.applyProviderCancel(legacy, decision, 'test', {
+      reservationId: '777',
+      report: { reservationId: 777, externalId: 'REF1' },
+    }),
+    true,
+  );
+  assert.equal(db.intents.get('intent').refundedAmount, 1000n);
+});
+
+// ─── گردش دسته‌ها ───────────────────────────────────────────────────────────
+
+test('sync rotates through all open bookings without DB writes', async () => {
+  const db = createDb();
+  const total = HOTELYAR_SYNC_BATCH * 2 + 17;
+  for (let i = 0; i < total; i++) {
+    const id = `b${String(i).padStart(4, '0')}`;
+    db.bookings.set(id, {
+      id,
+      referenceNo: `R${i}`,
+      provider: 'hy',
+      providerReserveId: String(1000 + i),
+      status: i % 2 ? 'CONFIRMED' : 'PENDING',
+      amount: 1000n,
+      payable: 900n,
+      refundedAmount: null,
+      refundReviewRequired: false,
+      checkin: new Date(Date.now() + 86_400_000),
+      updatedAt: new Date('2026-01-01'), // همه یکسان: ترتیب updatedAt گیر می‌کرد
+    });
+  }
+  const before = JSON.stringify([...db.bookings.values()], (_, v) =>
+    typeof v === 'bigint' ? v.toString() : v,
+  );
+  const upg = Object.create(UpgService.prototype);
+  upg.prisma = db;
+  const gds: any = {
+    report: async (id: string) => ({
+      reservationId: Number(id),
+      status: 'Booked',
+    }),
+  };
+  const sync = new HotelyarStatusSync(
+    db,
+    gds,
+    new TourismWebhookService(db, upg),
+  );
+
+  const seen = new Set<string>();
+  const pages: number[] = [];
+  for (let tick = 0; tick < 3; tick++) {
+    const outcomes = await sync.syncOpen(false);
+    pages.push(outcomes.length);
+    for (const o of outcomes) {
+      assert.equal(o.result, 'no-change');
+      seen.add(o.referenceNo);
+    }
+  }
+  assert.deepEqual(pages, [HOTELYAR_SYNC_BATCH, HOTELYAR_SYNC_BATCH, 17]);
+  assert.equal(seen.size, total);
+  // دور بعدی دوباره از ابتدا
+  const again = await sync.syncOpen(false);
+  assert.equal(again[0].referenceNo, 'R0');
+  // dry-run و بدون تغییر: هیچ نوشتنی
+  assert.equal(db.events.size, 0);
+  assert.equal(
+    JSON.stringify([...db.bookings.values()], (_, v) =>
+      typeof v === 'bigint' ? v.toString() : v,
+    ),
+    before,
+  );
+});
+
+test('sync rotation wraps when the list shrinks to an exact batch boundary', async () => {
+  const db = createDb();
+  for (let i = 0; i < HOTELYAR_SYNC_BATCH; i++) {
+    const id = `b${String(i).padStart(4, '0')}`;
+    db.bookings.set(id, {
+      id,
+      referenceNo: `R${i}`,
+      provider: 'hy',
+      providerReserveId: String(1000 + i),
+      status: 'PENDING',
+      amount: 1000n,
+      refundedAmount: null,
+      checkin: new Date(Date.now() + 86_400_000),
+    });
+  }
+  const upg = Object.create(UpgService.prototype);
+  upg.prisma = db;
+  const gds: any = {
+    report: async (id: string) => ({
+      reservationId: Number(id),
+      status: 'Booked',
+    }),
+  };
+  const sync = new HotelyarStatusSync(
+    db,
+    gds,
+    new TourismWebhookService(db, upg),
+  );
+  assert.equal((await sync.syncOpen(false)).length, HOTELYAR_SYNC_BATCH);
+  // دستهٔ کامل بود؛ دورهٔ بعد خالی است و باید همان دوره از ابتدا شروع کند
+  const next = await sync.syncOpen(false);
+  assert.equal(next.length, HOTELYAR_SYNC_BATCH);
+  assert.equal(next[0].referenceNo, 'R0');
 });

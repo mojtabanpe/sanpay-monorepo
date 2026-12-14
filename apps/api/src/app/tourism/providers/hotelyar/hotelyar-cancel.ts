@@ -134,3 +134,60 @@ function numeric(value: unknown): number | null {
   }
   return null;
 }
+
+/** گزارش/رویداد هتل‌یار قطعاً مال همین رزرو نیست — هیچ اثری اعمال نمی‌شود */
+export class ProviderIdentityMismatch extends Error {
+  constructor(reason: string) {
+    super(`عدم تطبیق شناسهٔ هتل‌یار: ${reason}`);
+  }
+}
+
+/**
+ * تطبیق قطعی پیش از هر اثر مالی یا تغییر وضعیت.
+ *
+ * - `reservationId` (از بدنهٔ webhook یا شناسه‌ای که report با آن خوانده شد)
+ *   باید با `providerReserveId` رزرو ما برابر باشد. رزروِ بدون providerReserveId
+ *   (ثبت نیمه‌کاره) فقط با `externalId` گزارش برابر شمارهٔ پیگیری ما پذیرفته می‌شود.
+ * - اگر گزارشی هست، `reservationId` آن **باید وجود داشته باشد** و برابر باشد؛
+ *   `externalId` اگر آمده باید همان شمارهٔ پیگیری ما باشد.
+ */
+export function assertProviderIdentity(
+  booking: { providerReserveId: string | null; referenceNo: string },
+  reservationId: string | number | null | undefined,
+  report?: GdsReserveReport | null,
+): void {
+  const rid = String(reservationId ?? '').trim();
+  if (!rid) {
+    throw new ProviderIdentityMismatch('شناسهٔ رزرو هتل‌یار خالی است');
+  }
+  if (booking.providerReserveId) {
+    if (booking.providerReserveId !== rid) {
+      throw new ProviderIdentityMismatch('شناسهٔ رزرو با رزرو ما نمی‌خواند');
+    }
+  } else if (
+    !report ||
+    String(report.externalId ?? '') !== booking.referenceNo
+  ) {
+    throw new ProviderIdentityMismatch(
+      'رزرو ما شناسهٔ هتل‌یار ندارد و externalId گزارش هم نمی‌خواند',
+    );
+  }
+  if (report) {
+    const reported = String(report.reservationId ?? '').trim();
+    if (!reported) {
+      throw new ProviderIdentityMismatch('گزارش شناسهٔ رزرو ندارد');
+    }
+    if (reported !== rid) {
+      throw new ProviderIdentityMismatch('شناسهٔ گزارش با رزرو نمی‌خواند');
+    }
+    if (
+      report.externalId !== undefined &&
+      report.externalId !== null &&
+      String(report.externalId) !== booking.referenceNo
+    ) {
+      throw new ProviderIdentityMismatch(
+        'externalId گزارش با پیگیری ما نمی‌خواند',
+      );
+    }
+  }
+}
