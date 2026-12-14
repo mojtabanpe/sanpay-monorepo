@@ -18,6 +18,15 @@ function toEnglishDigits(value: string): string {
     .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
 }
 
+/** فقط پاسخ ۴۲۲ با کد مشخص مغایرت است؛ خطای شبکه/سرور/پیامک هرگز مغایرت نشان داده نمی‌شود */
+export function isIdentityMismatch(caught: unknown): boolean {
+  return (
+    caught instanceof HttpErrorResponse &&
+    caught.status === 422 &&
+    caught.error?.code === 'OTP_IDENTITY_MISMATCH'
+  );
+}
+
 @Component({
   selector: 'app-login',
   imports: [
@@ -51,6 +60,8 @@ export class LoginPage {
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
+  /** مغایرت کد ملی/موبایل با رکورد فعال — پیام ثابت + تماس با پشتیبانی */
+  protected readonly identityMismatch = signal(false);
   protected readonly enamadImageFailed = signal(false);
   protected readonly otpNationalCode = signal('');
   protected readonly otpPhone = signal('');
@@ -59,6 +70,7 @@ export class LoginPage {
     this.mode.set(mode);
     this.error.set(null);
     this.notice.set(null);
+    this.identityMismatch.set(false);
   }
 
   protected async passwordLogin(
@@ -97,10 +109,13 @@ export class LoginPage {
         this.showOtpCodeStep(
           nationalCode,
           phone,
-          response.message ??
-            'اگر اطلاعات شما ثبت شده باشد، کد ورود پیامک شده است.',
+          response.message ?? 'کد ورود به شماره موبایل شما پیامک شد.',
         );
       } catch (caught) {
+        if (isIdentityMismatch(caught)) {
+          this.identityMismatch.set(true);
+          return;
+        }
         if (caught instanceof HttpErrorResponse && caught.status === 429) {
           this.showOtpCodeStep(nationalCode, phone, this.apiError(caught));
           return;
@@ -158,6 +173,7 @@ export class LoginPage {
 
   protected editIdentity(): void {
     this.otpStep.set('identity');
+    this.identityMismatch.set(false);
     this.notice.set(null);
     this.error.set(null);
   }
@@ -177,6 +193,7 @@ export class LoginPage {
     if (this.loading()) return;
     this.loading.set(true);
     this.error.set(null);
+    this.identityMismatch.set(false);
     try {
       await action();
     } catch (caught) {
