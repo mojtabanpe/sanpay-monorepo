@@ -198,6 +198,15 @@
         }
       }
     },
+    "test-upg-payment-order": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/upg-payment-order.test.ts",
+        "env": {
+          "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
+        }
+      }
+    },
     "test-upg-public-origin": {
       "executor": "nx:run-commands",
       "options": {

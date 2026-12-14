@@ -72,6 +72,14 @@ const ORPHAN_AFTER_MS = 60 * 60_000;
  * شکست بخورد، همه‌چیز به منبع خودش برمی‌گردد — سهم کارت به کیف پول شخصی،
  * که کارمند می‌تواند به کارت برگرداند.
  */
+/**
+ * خرید گردشگری (هتل/پرواز) اول از ماندهٔ نقدی کارمند برمی‌دارد. خرید
+ * فروشگاهی ترتیب قبلی (اول اعتبار رفاهی) را نگه می‌دارد.
+ */
+export function personalFirst(intent: Pick<PaymentIntent, 'purpose'>): boolean {
+  return intent.purpose !== 'STORE';
+}
+
 @Injectable()
 export class UpgService {
   private readonly logger = new Logger(UpgService.name);
@@ -167,6 +175,7 @@ export class UpgService {
 
     const sources = await this.sourcesFor(intent);
     const plan = this.validatePlan(intent, sources, lines);
+    this.assertPaymentOrder(intent, sources, plan);
     const planned = plan.reduce((sum, line) => sum + line.amount, 0);
     const gatewayAmount = Number(intent.amount) - planned;
 
@@ -248,6 +257,10 @@ export class UpgService {
     intent: PaymentIntent,
     amount: number,
   ): Promise<UpgPayResponse> {
+    // درگاه هرگز با مبلغ صفر یا منفی باز نمی‌شود
+    if (!(amount > 0)) {
+      throw new BadRequestException('سهم کارت باید بیشتر از صفر باشد');
+    }
     const employee = await this.prisma.employee.findUniqueOrThrow({
       where: { id: intent.employeeId },
       select: { phone: true },
@@ -1357,15 +1370,44 @@ export class UpgService {
       .filter((source) => source.max > 0);
 
     if (personal && personal.cap - personal.spent > 0n) {
-      sources.push({
+      const cash: UpgSource = {
         allocationId: personal.id,
         name: 'مانده از پرداخت‌های کارتی قبلی',
         icon: 'card',
         max: Number(personal.cap - personal.spent),
         kind: 'PERSONAL',
-      });
+      };
+      if (personalFirst(intent)) {
+        // ترتیب گردشگری: ماندهٔ نقدی (خودکار و کامل) → کیف گردشگری → کارت
+        sources.unshift({ ...cash, locked: true });
+      } else {
+        sources.push(cash);
+      }
     }
     return sources;
+  }
+
+  /**
+   * ترتیب پرداخت گردشگری روی سرور: ماندهٔ نقدی کارمند (کیف شخصی) باید
+   * خودکار و **کامل** — تا سقف مبلغ خرید — برداشت شود؛ کاربر فقط سهم کیف
+   * گردشگری را تعیین می‌کند و باقی با کارت است. سطر شخصیِ ناقص، اضافه یا
+   * جاافتاده رد می‌شود تا تقسیمی که کاربر تأیید کرده همان باشد که کسر می‌شود.
+   */
+  private assertPaymentOrder(
+    intent: PaymentIntent,
+    sources: UpgSource[],
+    plan: UpgLine[],
+  ): void {
+    const cash = sources.find((source) => source.locked);
+    if (!cash) return;
+    const required = Math.min(cash.max, Number(intent.amount));
+    const sent =
+      plan.find((line) => line.allocationId === cash.allocationId)?.amount ?? 0;
+    if (sent !== required) {
+      throw new BadRequestException(
+        'ماندهٔ پرداخت‌های کارتی قبلی خودکار و کامل برداشت می‌شود؛ صفحه را تازه کنید و دوباره تلاش کنید',
+      );
+    }
   }
 
   /** «اول اعتبار»: هر منبع تا سقفش، به ترتیب، تا مبلغ پر شود */
