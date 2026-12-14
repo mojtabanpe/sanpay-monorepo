@@ -224,6 +224,15 @@
           "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
         }
       }
+    },
+    "test-hotelyar-cancel": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/hotelyar-cancel.test.ts",
+        "env": {
+          "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
+        }
+      }
     }
   },
   "tags": ["type:app", "scope:api"]

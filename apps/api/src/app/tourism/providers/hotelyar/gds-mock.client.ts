@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import {
   GdsBookRequest,
   GdsBookResponse,
+  GdsReserveReport,
   GdsCity,
   GdsClient,
   GdsHotel,
@@ -42,6 +43,8 @@ import {
 @Injectable()
 export class GdsMockClient extends GdsClient {
   private readonly logger = new Logger(GdsMockClient.name);
+  /** رزروهای همین پروسه — برای `report`؛ با ری‌استارت پاک می‌شود */
+  private readonly reports = new Map<string, GdsReserveReport>();
 
   constructor() {
     super();
@@ -156,6 +159,15 @@ export class GdsMockClient extends GdsClient {
 
     // هتل ۳۶۲ ظرفیت آفلاین دارد → رزرو در انتظار تأیید می‌ماند
     const offline = request.hotelId === 362;
+    const id = String(randomInt(10_000, 99_999));
+    this.reports.set(id, {
+      reservationId: id,
+      externalId: request.externalId,
+      hotelId: request.hotelId,
+      hotelName: hotel.description,
+      status: offline ? 'Pending' : 'Booked',
+      changesLog: [],
+    });
 
     return {
       reserveStatus: offline ? 'Pending' : 'Booked',
@@ -166,7 +178,7 @@ export class GdsMockClient extends GdsClient {
       paidByHotelCredit: -1,
       reserve: {
         info: {
-          id: String(randomInt(10_000, 99_999)),
+          id,
           thirdPartyCode: null,
           externalId: request.externalId,
           isPartPayment: 0,
@@ -191,6 +203,10 @@ export class GdsMockClient extends GdsClient {
         ],
       },
     };
+  }
+
+  async report(reservationId: string): Promise<GdsReserveReport | null> {
+    return this.reports.get(String(reservationId)) ?? null;
   }
 }
 

@@ -61,6 +61,17 @@
               <span class="text-muted-foreground">مبلغ</span>
               <span class="font-bold">{{ toman(booking.amount) }}</span>
             </div>
+            @if (booking.status === 'CANCELED' || booking.status === 'REJECTED') {
+              @if (booking.refundedAmount != null) {
+                <div class="flex justify-between gap-3">
+                  <span class="text-muted-foreground">برگشت به کیف پول</span>
+                  <span class="font-medium">{{ toman(booking.refundedAmount) }}</span>
+                </div>
+              }
+              @if (booking.statusNote) {
+                <p class="text-muted-foreground text-xs leading-5">{{ booking.statusNote }}</p>
+              }
+            }
           </div>
 
         </div>

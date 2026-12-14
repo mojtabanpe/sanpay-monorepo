@@ -451,6 +451,9 @@ model HotelBooking {
   cancellationFee BigInt?
   /// توضیح تأمین‌کننده دربارهٔ رد یا تغییر رزرو — در اپ به کارمند نشان داده می‌شود
   statusNote      String?
+  /// لغو از سمت تأمین‌کننده رسیده ولی مبلغ برگشتی قطعی نیست — هیچ اعتباری
+  /// برنگشته و رزرو تا بررسی انسانی وارد تسویه نمی‌شود
+  refundReviewRequired Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
