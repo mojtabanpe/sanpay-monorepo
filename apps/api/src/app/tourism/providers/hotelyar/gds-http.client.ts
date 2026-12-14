@@ -143,10 +143,16 @@ export class GdsHttpClient extends GdsClient {
       : response
         ? [response]
         : [];
+    // فقط تطبیق قطعی شناسه؛ تک‌نتیجهٔ بدون شناسه یا با شناسهٔ دیگر پذیرفته
+    // نمی‌شود — گزارش رزرو دیگری نباید به پول این رزرو اثر بگذارد.
+    const wanted = String(reservationId).trim();
     return (
       list.find(
-        (item) => String(item?.reservationId) === String(reservationId),
-      ) ?? (list.length === 1 ? list[0] : null)
+        (item) =>
+          item?.reservationId !== undefined &&
+          item?.reservationId !== null &&
+          String(item.reservationId).trim() === wanted,
+      ) ?? null
     );
   }
 

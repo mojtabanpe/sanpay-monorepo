@@ -5,6 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { GdsClient, GdsReserveReport } from './providers/hotelyar/gds.types';
 import {
   HotelyarCancelDecision,
+  ProviderIdentityMismatch,
+  assertProviderIdentity,
   decideCancellation,
   lastChange,
 } from './providers/hotelyar/hotelyar-cancel';
@@ -25,6 +27,7 @@ export interface HotelyarSyncOutcome {
   result:
     | 'no-change'
     | 'not-found'
+    | 'mismatch'
     | 'error'
     | 'would-apply'
     | 'applied'
@@ -39,7 +42,7 @@ export interface HotelyarSyncOutcome {
 const OPEN_STATUSES = ['PENDING', 'CONFIRMED'] as const;
 /** تا این مدت بعد از تاریخ ورود هنوز وضعیت را می‌پرسیم */
 const LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
-const BATCH = 50;
+export const HOTELYAR_SYNC_BATCH = 50;
 
 /**
  * همگام‌سازی دوره‌ای لغو از سمت هتل‌یار.
@@ -57,6 +60,13 @@ const BATCH = 50;
 export class HotelyarStatusSync {
   private readonly logger = new Logger(HotelyarStatusSync.name);
   private running = false;
+  /**
+   * مکان‌نمای گردش دسته‌ها (آخرین id دیده‌شده) — فقط در حافظه، تا dry-run
+   * و رزروهای بدون تغییر هیچ نوشتنی در DB نداشته باشند. با رسیدن به انتهای
+   * فهرست (یا ری‌استارت) از ابتدا شروع می‌شود؛ پس هر رزرو باز حداکثر هر
+   * ⌈تعداد/۵۰⌉ دوره یک بار خوانده می‌شود و هیچ رزروی جا نمی‌ماند.
+   */
+  private cursor: string | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -89,22 +99,37 @@ export class HotelyarStatusSync {
   }
 
   async syncOpen(apply: boolean): Promise<HotelyarSyncOutcome[]> {
-    const bookings = await this.prisma.hotelBooking.findMany({
+    let bookings = await this.page(this.cursor);
+    if (bookings.length === 0 && this.cursor !== null) {
+      // انتهای دور قبلی — از ابتدا
+      bookings = await this.page(null);
+    }
+    // دستهٔ ناقص یعنی به انتهای فهرست رسیدیم؛ دورهٔ بعد از ابتدا
+    this.cursor =
+      bookings.length < HOTELYAR_SYNC_BATCH
+        ? null
+        : bookings[bookings.length - 1].id;
+    const outcomes: HotelyarSyncOutcome[] = [];
+    for (const booking of bookings) {
+      outcomes.push(await this.syncBooking(booking, apply));
+    }
+    return outcomes;
+  }
+
+  /** ترتیب ثابت id (نه updatedAt که برای رزرو بدون تغییر عوض نمی‌شود) */
+  private page(after: string | null): Promise<HotelBooking[]> {
+    return this.prisma.hotelBooking.findMany({
       where: {
         provider: 'hy',
         status: { in: [...OPEN_STATUSES] },
         providerReserveId: { not: null },
         refundedAmount: null,
         checkin: { gte: new Date(Date.now() - LOOKBACK_MS) },
+        ...(after ? { id: { gt: after } } : {}),
       },
-      orderBy: { updatedAt: 'asc' },
-      take: BATCH,
+      orderBy: { id: 'asc' },
+      take: HOTELYAR_SYNC_BATCH,
     });
-    const outcomes: HotelyarSyncOutcome[] = [];
-    for (const booking of bookings) {
-      outcomes.push(await this.syncBooking(booking, apply));
-    }
-    return outcomes;
   }
 
   /** یک رزرو؛ با apply=false هیچ نوشتنی انجام نمی‌شود */
@@ -136,6 +161,15 @@ export class HotelyarStatusSync {
     if (!report) {
       // نبودن رزرو در هتل‌یار لغو قطعی نیست — هرگز به اعتبار تبدیل نمی‌شود
       return { ...base, result: 'not-found' };
+    }
+    try {
+      // گزارش باید قطعاً مال همین رزرو باشد، وگرنه هیچ اثری ندارد
+      assertProviderIdentity(booking, booking.providerReserveId, report);
+    } catch (error) {
+      if (error instanceof ProviderIdentityMismatch) {
+        return { ...base, result: 'mismatch', error: error.message };
+      }
+      throw error;
     }
 
     const decision = decideCancellation(report, booking.amount);
@@ -176,6 +210,7 @@ export class HotelyarStatusSync {
       booking,
       decision,
       'sync:report',
+      { reservationId: booking.providerReserveId, report },
     );
     await this.prisma.gdsWebhookEvent.update({
       where: { id: event.id },

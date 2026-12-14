@@ -11,6 +11,8 @@ import {
 import {
   CANCEL_ACTIONS,
   HotelyarCancelDecision,
+  ProviderIdentityMismatch,
+  assertProviderIdentity,
   decideCancellation,
 } from './providers/hotelyar/hotelyar-cancel';
 
@@ -24,7 +26,7 @@ export class UnhandledWebhookAction extends Error {
 /** نتیجه‌ای که به هتل‌یار برمی‌گردانیم — فقط برای لاگ خودشان */
 export interface WebhookResult {
   received: true;
-  status: 'processed' | 'duplicate' | 'unmatched' | 'unhandled';
+  status: 'processed' | 'duplicate' | 'unmatched' | 'unhandled' | 'mismatch';
 }
 
 /**
@@ -98,10 +100,13 @@ export class TourismWebhookService {
     }
 
     try {
-      await this.apply(action, payload, booking);
+      await this.apply(action, reservationId, payload, booking);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (error instanceof UnhandledWebhookAction) {
+      if (
+        error instanceof UnhandledWebhookAction ||
+        error instanceof ProviderIdentityMismatch
+      ) {
         this.logger.warn(
           `${message} — رزرو ${reservationId}؛ ذخیره شد برای بررسی`,
         );
@@ -109,7 +114,13 @@ export class TourismWebhookService {
           where: { id: event.id },
           data: { error: message, bookingId: booking.id },
         });
-        return { received: true, status: 'unhandled' };
+        return {
+          received: true,
+          status:
+            error instanceof ProviderIdentityMismatch
+              ? 'mismatch'
+              : 'unhandled',
+        };
       }
       this.logger.error(
         `پردازش رویداد ${action} رزرو ${reservationId} شکست خورد: ${message}`,
@@ -131,10 +142,14 @@ export class TourismWebhookService {
 
   private async apply(
     action: string,
+    reservationId: string,
     payload: GdsWebhookEventPayload,
     booking: HotelBooking,
   ): Promise<void> {
     const report = payload.detail.report;
+    // تطبیق قطعی پیش از هر تغییر (مالی یا وضعیت) برای همهٔ اکشن‌ها
+    assertProviderIdentity(booking, reservationId, report);
+    const evidence = { reservationId, report };
 
     if (CANCEL_ACTIONS.has(action.toLowerCase())) {
       const decision = decideCancellation(report, booking.amount, true);
@@ -144,6 +159,7 @@ export class TourismWebhookService {
           ? { kind: 'review', reason: 'لغو از سمت هتل‌یار — نیازمند بررسی' }
           : decision,
         `webhook:${action}`,
+        evidence,
       );
       return;
     }
@@ -161,7 +177,12 @@ export class TourismWebhookService {
         // گزارشِ همراه «reserve» ممکن است خودش لغو را نشان دهد
         const decision = decideCancellation(report, booking.amount);
         if (decision.kind !== 'none') {
-          await this.applyProviderCancel(booking, decision, 'webhook:reserve');
+          await this.applyProviderCancel(
+            booking,
+            decision,
+            'webhook:reserve',
+            evidence,
+          );
           return;
         }
         await this.prisma.hotelBooking.updateMany({
@@ -188,6 +209,7 @@ export class TourismWebhookService {
             reason: payload.detail.message ?? 'هتل ظرفیت کافی نداشت',
           },
           'webhook:reserve_reject',
+          evidence,
           'REJECTED',
         );
         return;
@@ -207,7 +229,12 @@ export class TourismWebhookService {
           });
           return;
         }
-        await this.applyProviderCancel(booking, decision, 'webhook:change');
+        await this.applyProviderCancel(
+          booking,
+          decision,
+          'webhook:change',
+          evidence,
+        );
         return;
       }
 
@@ -230,14 +257,19 @@ export class TourismWebhookService {
    * - `review`: وضعیت «لغو شده» ولی هیچ اعتباری برنمی‌گردد،
    *   `refundReviewRequired` روشن می‌شود و رزرو از تسویه بیرون می‌ماند.
    *
+   * - **تطبیق قطعی**: پیش از هر اثری، شناسهٔ هتل‌یار و گزارش باید قطعاً مال
+   *   همین رزرو باشند (`assertProviderIdentity`)؛ وگرنه خطا و هیچ تغییری.
+   *
    * @returns true اگر همین فراخوانی رزرو را تغییر داد
    */
   async applyProviderCancel(
     booking: HotelBooking,
     decision: Exclude<HotelyarCancelDecision, { kind: 'none' }>,
     source: string,
+    evidence: { reservationId: string; report?: GdsReserveReport | null },
     status: 'REJECTED' | 'CANCELED' = 'CANCELED',
   ): Promise<boolean> {
+    assertProviderIdentity(booking, evidence.reservationId, evidence.report);
     // رزروی که هرگز پولش کسر نشده چیزی برای برگشت ندارد: رزروهای قبل از UPG
     // با transactionId، و رزروهای UPG از وقتی از AWAITING_PAYMENT بیرون آمده‌اند
     const paid =
