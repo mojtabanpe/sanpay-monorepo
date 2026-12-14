@@ -243,6 +243,15 @@
         }
       }
     },
+    "test-booking-voucher": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/booking-voucher.test.ts",
+        "env": {
+          "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
+        }
+      }
+    },
     "test-employee-otp-identity": {
       "executor": "nx:run-commands",
       "options": {

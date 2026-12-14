@@ -37,4 +37,11 @@ export class FlightsService {
       '/api/tourism/flights/bookings',
     );
   }
+  /** بلیت PDF رزرو قطعی پرواز */
+  ticket(id: string) {
+    return this.http.get(
+      `/api/tourism/flights/bookings/${encodeURIComponent(id)}/ticket`,
+      { responseType: 'blob' },
+    );
+  }
 }

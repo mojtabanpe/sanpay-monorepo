@@ -12,6 +12,7 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -36,11 +37,15 @@ import {
 } from './dto/tourism.dto';
 import { employeePublicOriginFromRequest } from '../upg/employee-public-url';
 import { TourismService } from './tourism.service';
+import { VoucherService, pdfFile } from './voucher/voucher.service';
 
 @Controller('tourism')
 @UseGuards(JwtAuthGuard)
 export class TourismController {
-  constructor(private readonly tourism: TourismService) {}
+  constructor(
+    private readonly tourism: TourismService,
+    private readonly vouchers: VoucherService,
+  ) {}
 
   @Get('cities')
   cities(): Promise<TourismCity[]> {
@@ -102,6 +107,16 @@ export class TourismController {
   @Get('bookings')
   myBookings(@Req() request: Request): Promise<BookingReceipt[]> {
     return this.tourism.myBookings(employeeId(request));
+  }
+
+  /** واچر PDF رزرو قطعی هتل — فقط رزرو خود کارمند */
+  @Get('bookings/:id/voucher')
+  async voucher(
+    @Req() request: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
+    const file = await this.vouchers.hotelVoucher(employeeId(request), id);
+    return pdfFile(file.pdf, file.fileName);
   }
 
   @Get('travelers')

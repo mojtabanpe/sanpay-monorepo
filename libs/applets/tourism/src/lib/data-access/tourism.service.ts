@@ -107,6 +107,14 @@ export class TourismService {
     return this.http.get<BookingReceipt[]>('/api/tourism/bookings');
   }
 
+  /** واچر PDF رزرو قطعی هتل */
+  hotelVoucher(id: string): Observable<Blob> {
+    return this.http.get(
+      `/api/tourism/bookings/${encodeURIComponent(id)}/voucher`,
+      { responseType: 'blob' },
+    );
+  }
+
   previousTravelers(): Observable<PreviousTraveler[]> {
     return this.http.get<PreviousTraveler[]>('/api/tourism/travelers');
   }

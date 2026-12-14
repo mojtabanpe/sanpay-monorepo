@@ -29,6 +29,7 @@ import { FlightsService } from './flights/flights.service';
 import { FlightBookingFulfiller } from './flights/flight-booking.fulfiller';
 import { HotelBookingFulfiller } from './hotel-booking.fulfiller';
 import { UpgModule } from '../upg/upg.module';
+import { VoucherService } from './voucher/voucher.service';
 
 @Module({
   imports: [UpgModule],
@@ -67,6 +68,7 @@ import { UpgModule } from '../upg/upg.module';
     FlightProvider,
     HotelBookingFulfiller,
     FlightBookingFulfiller,
+    VoucherService,
   ],
 })
 export class TourismModule {}
