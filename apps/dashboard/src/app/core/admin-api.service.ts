@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
   AdminBookingRow,
+  HotelRefundPreview,
+  HotelRefundResult,
   AdminFlightBookingRow,
   AdminTourismSplitReport,
   AdminPaymentPage,
@@ -318,6 +320,21 @@ export class AdminApiService {
 
   bookings(query: Query = {}) {
     return this.get<Paginated<AdminBookingRow>>('/api/admin/bookings', query);
+  }
+
+  /** استعلام فقط‌خواندنی وضعیت هتل‌یار و پیش‌نمایش استرداد (پیگیری یا شناسهٔ هتل‌یار) */
+  hotelRefundPreview(ref: string) {
+    return this.get<HotelRefundPreview>(
+      `/api/admin/hotel-bookings/${encodeURIComponent(ref)}/refund-preview`,
+    );
+  }
+
+  /** اجرای استرداد تأییدشده؛ 409 = وضعیت عوض شده (پیش‌نمایش تازه در بدنه) */
+  hotelRefund(ref: string, fingerprint: string) {
+    return this.post<HotelRefundResult>(
+      `/api/admin/hotel-bookings/${encodeURIComponent(ref)}/refund`,
+      { fingerprint },
+    );
   }
 
   flightBookings(query: Query = {}) {

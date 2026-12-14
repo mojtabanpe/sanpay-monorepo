@@ -206,8 +206,44 @@ export class GdsMockClient extends GdsClient {
   }
 
   async report(reservationId: string): Promise<GdsReserveReport | null> {
-    return this.reports.get(String(reservationId)) ?? null;
+    const id = String(reservationId);
+    const stored = this.reports.get(id) ?? null;
+    const scenario = mockCancelScenario(process.env.GDS_MOCK_CANCEL);
+    if (!scenario) {
+      return stored;
+    }
+    // سناریوی تست لغو روی ماک (staging/QA): همهٔ گزارش‌ها «لغوشده» برمی‌گردند
+    return {
+      ...(stored ?? { reservationId: id }),
+      status: 'Canceled',
+      changesLog: [
+        {
+          changeId: `mock-${process.env.GDS_MOCK_CANCEL}`,
+          detail: {
+            price: scenario,
+            changes: [{ operation: 1, operationName: 'cancel' }],
+          },
+        },
+      ],
+    };
   }
+}
+
+/**
+ * فقط ماک: `GDS_MOCK_CANCEL` برای تست پنل استرداد ادمین روی staging.
+ * - `full`          لغو بدون جریمه (کل مبلغ برمی‌گردد)
+ * - `return:<ریال>` لغو با مبلغ برگشتی مشخص
+ * - `review`        لغو با مبلغ نامعلوم (باید «نیازمند بررسی» بماند)
+ * خالی/نامعتبر = رفتار عادی ماک. روی `GDS_MODE=live` هیچ اثری ندارد.
+ */
+export function mockCancelScenario(
+  value: string | undefined,
+): Record<string, number> | null {
+  const v = (value ?? '').trim().toLowerCase();
+  if (v === 'full') return { totalCustomerPenalty: 0 };
+  if (v === 'review') return {};
+  const match = /^return:(\d+)$/.exec(v);
+  return match ? { totalReturnToCustomer: Number(match[1]) } : null;
 }
 
 /**

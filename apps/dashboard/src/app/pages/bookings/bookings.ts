@@ -16,6 +16,7 @@ import {
   jalaliTime,
   toman,
 } from '../../core/format';
+import { HotelRefundPanel } from './hotel-refund-panel';
 
 /** رزروهای هتل (اعتبار گردشگری) — وضعیت، بدهی به هتل‌یار و تسویه */
 @Component({
@@ -28,6 +29,7 @@ import {
     HlmInputImports,
     HlmTableImports,
     HlmToggleGroupImports,
+    HotelRefundPanel,
   ],
   templateUrl: './bookings.html',
 })
@@ -57,6 +59,10 @@ export class BookingsPage {
   protected readonly loading = signal(false);
 
   protected readonly query = signal('');
+  /** فیلد «استعلام با شماره پیگیری» */
+  protected readonly lookup = signal('');
+  /** رزروی که پنل استعلام/استرداد برایش باز است */
+  protected readonly inspecting = signal<string | null>(null);
   protected readonly status = signal('');
 
   constructor() {
@@ -79,6 +85,14 @@ export class BookingsPage {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  protected inspect(ref: string): void {
+    const trimmed = ref.trim();
+    if (!trimmed) return;
+    // باز کردن دوباره همان رزرو هم استعلام تازه بگیرد
+    this.inspecting.set(null);
+    queueMicrotask(() => this.inspecting.set(trimmed));
   }
 
   protected search(): void {

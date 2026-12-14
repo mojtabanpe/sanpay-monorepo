@@ -26,7 +26,29 @@
     </hlm-toggle-group>
   </div>
 
+  <div class="flex flex-wrap items-center gap-3">
+    <input
+      hlmInput
+      dir="ltr"
+      class="w-full sm:w-80"
+      placeholder="استعلام با شماره پیگیری یا شناسهٔ هتل‌یار"
+      aria-label="استعلام با شماره پیگیری"
+      [value]="lookup()"
+      (input)="lookup.set($any($event.target).value)"
+      (keyup.enter)="inspect(lookup())"
+    />
+    <button hlmBtn variant="outline" [disabled]="!lookup().trim()" (click)="inspect(lookup())">
+      استعلام و استرداد
+    </button>
+  </div>
 
+  @if (inspecting(); as ref) {
+    <app-hotel-refund-panel
+      [reference]="ref"
+      (closed)="inspecting.set(null)"
+      (changed)="load()"
+    />
+  }
 
   <section hlmCard class="w-full">
     <div hlmCardContent class="pt-6">
@@ -47,6 +69,7 @@
               <th hlmTh>وضعیت</th>
               <th hlmTh>تسویه</th>
               <th hlmTh>ثبت</th>
+              <th hlmTh><span class="sr-only">استعلام</span></th>
             </tr>
           </thead>
           <tbody hlmTBody>
@@ -77,10 +100,17 @@
                 <td hlmTd class="text-muted-foreground text-xs">
                   {{ jalaliTime(row.createdAt) }}
                 </td>
+                <td hlmTd>
+                  @if (row.providerName === 'هتل‌یار') {
+                    <button hlmBtn variant="outline" size="sm" (click)="inspect(row.referenceNo)">
+                      استعلام
+                    </button>
+                  }
+                </td>
               </tr>
             } @empty {
               <tr hlmTr>
-                <td hlmTd colspan="13" class="text-muted-foreground text-center">
+                <td hlmTd colspan="14" class="text-muted-foreground text-center">
                   {{ loading() ? 'در حال بارگذاری…' : 'رزروی پیدا نشد.' }}
                 </td>
               </tr>

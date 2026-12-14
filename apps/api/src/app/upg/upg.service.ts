@@ -40,6 +40,7 @@ import {
   publicUrlForIntent,
 } from './employee-public-url';
 import { CreateIntentInput, Tx, UpgError, UpgFulfiller } from './upg.types';
+import { planRefund, refundAvailable, refundSources } from './upg-refund-plan';
 
 import {
   tomanLog,
@@ -1151,47 +1152,38 @@ export class UpgService {
         orderBy: { createdAt: 'asc' },
       });
 
-      const net = new Map<
-        string,
-        { amount: bigint; personal: boolean; order: number }
-      >();
-      rows.forEach((row, order) => {
-        const entry = net.get(row.allocationId) ?? {
-          amount: 0n,
+      const sources = refundSources(
+        rows.map((row) => ({
+          allocationId: row.allocationId,
+          type: row.type,
+          amount: row.amount,
           personal: row.allocation.definition.kind === 'PERSONAL',
-          order,
-        };
-        entry.amount += row.type === 'PURCHASE' ? row.amount : -row.amount;
-        net.set(row.allocationId, entry);
-      });
-
-      const available = [...net.values()].reduce(
-        (sum, entry) => sum + (entry.amount > 0n ? entry.amount : 0n),
-        0n,
+        })),
       );
-      let wanted =
-        amount === 'all'
-          ? available
-          : BigInt(amount) > available
-            ? available
-            : BigInt(amount);
-      if (wanted <= 0n) return 0n;
+      if (refundAvailable(sources) <= 0n) return 0n;
 
-      const ordered = [...net.entries()].sort(([, a], [, b]) =>
-        a.personal !== b.personal ? (a.personal ? -1 : 1) : b.order - a.order,
+      // spent هرگز نباید منفی شود؛ planRefund سهم هر منبع را به spent فعلی‌اش محدود می‌کند
+      const allocations = new Map<
+        string,
+        { employeeId: string; spent: bigint }
+      >();
+      for (const source of sources) {
+        if (source.net <= 0n) continue;
+        const allocation = await db.walletAllocation.findUniqueOrThrow({
+          where: { id: source.allocationId },
+        });
+        allocations.set(source.allocationId, allocation);
+      }
+      const plan = planRefund(
+        sources,
+        amount === 'all' ? 'all' : BigInt(amount),
+        (id) => allocations.get(id)?.spent ?? 0n,
       );
 
       let refunded = 0n;
-      for (const [allocationId, entry] of ordered) {
-        if (wanted <= 0n) break;
-        if (entry.amount <= 0n) continue;
-        const take = entry.amount < wanted ? entry.amount : wanted;
-        const allocation = await db.walletAllocation.findUniqueOrThrow({
-          where: { id: allocationId },
-        });
-        // spent هرگز نباید منفی شود؛ اگر شد یعنی جای دیگری حساب خراب است
-        const back = take > allocation.spent ? allocation.spent : take;
-        if (back <= 0n) continue;
+      for (const { allocationId, amount: back } of plan) {
+        const allocation = allocations.get(allocationId);
+        if (!allocation) continue; // planRefund فقط منابع خوانده‌شده را برمی‌گرداند
         await db.walletAllocation.update({
           where: { id: allocationId },
           data: { spent: { decrement: back } },
@@ -1207,7 +1199,6 @@ export class UpgService {
           },
         });
         refunded += back;
-        wanted -= back;
       }
 
       if (refunded > 0n) {
