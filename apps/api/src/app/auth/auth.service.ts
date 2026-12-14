@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { EmployeeProfile, EmployeeSessionView } from '@sanpay/models';
@@ -26,6 +27,16 @@ export interface JwtPayload {
 const OTP_EXPIRY_SECONDS = 120;
 const OTP_RESEND_SECONDS = 60;
 const MAX_OTP_ATTEMPTS = 5;
+
+/** پاسخ یکسان برای هر عدم تطابق — بدون افشای اینکه کدام فیلد یا وضعیت حساب مشکل دارد */
+export const OTP_IDENTITY_MISMATCH = {
+  statusCode: 422,
+  code: 'OTP_IDENTITY_MISMATCH',
+  message:
+    'شماره موبایل و کد ملی با اطلاعات ثبت‌شده مطابقت ندارند. لطفاً با پشتیبانی تماس بگیرید.',
+  supportPhone: '09131786770',
+  supportHours: '۸ تا ۲۱',
+} as const;
 
 @Injectable()
 export class AuthService {
@@ -89,12 +100,11 @@ export class AuthService {
       orderBy: { createdAt: 'asc' },
     });
 
-    // پاسخ عمدی یکسان است تا از روی API نتوان عضویت افراد را تشخیص داد.
+    // فقط کارمند فعالِ شرکت فعال با همین کد ملی و موبایل به مرحلهٔ کد می‌رود؛
+    // بقیه (مغایرت، غیرفعال، حذف‌شده، شرکت غیرفعال) پاسخ یکسان می‌گیرند و پیامکی نمی‌رود.
     if (!employee) {
-      this.logger.debug(
-        'OTP skipped: no active employee/company matching the supplied credentials',
-      );
-      return result;
+      this.logger.debug('OTP refused: no active employee/company match');
+      throw new UnprocessableEntityException(OTP_IDENTITY_MISMATCH);
     }
 
     if (
@@ -354,7 +364,8 @@ export class AuthService {
     firstName: string;
     lastName: string;
     phone: string | null;
-    organizationalRank: 'CEO' | 'MANAGER' | 'DEPUTY' | 'HEAD' | 'EMPLOYEE' | 'EMPLOYEE_SPOUSE';
+    organizationalRank:
+      'CEO' | 'MANAGER' | 'DEPUTY' | 'HEAD' | 'EMPLOYEE' | 'EMPLOYEE_SPOUSE';
     avatarFile?: string | null;
     company: { id: string; name: string; logoUrl?: string | null };
   }): EmployeeProfile {

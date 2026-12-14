@@ -66,8 +66,8 @@
           #passwordPhone
         />
         <p class="text-muted-foreground text-xs">
-          اگر در چند شرکت حساب دارید، شماره موبایل ثبت‌شده در شرکت موردنظر را وارد
-          کنید.
+          اگر در چند شرکت حساب دارید، شماره موبایل ثبت‌شده در شرکت موردنظر را
+          وارد کنید.
         </p>
       </div>
       <div class="flex flex-col gap-1 sm:gap-2">
@@ -200,7 +200,28 @@
       </button>
       } @if (notice(); as message) {
       <p class="text-primary text-sm" role="status">{{ message }}</p>
-      } @if (error(); as message) {
+      } @if (identityMismatch()) {
+      <div
+        class="border-destructive/40 bg-destructive/5 flex flex-col gap-1 rounded-md border p-3 text-sm"
+        role="alert"
+        data-testid="otp-identity-mismatch"
+      >
+        <p class="text-destructive">
+          شماره موبایل و کد ملی با اطلاعات ثبت‌شده مطابقت ندارند. لطفاً با
+          پشتیبانی تماس بگیرید.
+        </p>
+        <p class="text-muted-foreground">
+          پشتیبانی:
+          <a
+            class="text-primary font-medium hover:underline"
+            href="tel:+989131786770"
+            dir="ltr"
+            >۰۹۱۳۱۷۸۶۷۷۰</a
+          >
+          (ساعت ۸ تا ۲۱)
+        </p>
+      </div>
+      } @else if (error(); as message) {
       <p class="text-destructive text-sm" role="alert">{{ message }}</p>
       }
 
@@ -234,7 +255,7 @@
           width="430"
           height="470"
           class="absolute -left-[21.25px] -top-[24.5px] h-[117.5px] w-[107.5px] max-w-none"
-        >
+        />
       </span>
       } @else {
       <img
@@ -242,10 +263,10 @@
         src="https://trustseal.enamad.ir/logo.aspx?id=8595402&Code=h4GsUuRrFcmZ9duBk66SrNnHCzcvKI0U"
         alt="استعلام اینماد"
         class="h-auto w-[65px]"
-        style="cursor:pointer"
+        style="cursor: pointer"
         code="h4GsUuRrFcmZ9duBk66SrNnHCzcvKI0U"
         (error)="enamadImageFailed.set(true)"
-      >
+      />
       }
     </a>
   </div>
@@ -267,7 +288,7 @@
           width="430"
           height="470"
           class="absolute -left-[21.25px] -top-[24.5px] h-[117.5px] w-[107.5px] max-w-none"
-        >
+        />
       </span>
       } @else {
       <img
@@ -275,10 +296,10 @@
         src="https://trustseal.enamad.ir/logo.aspx?id=8757327&Code=5sNv9NIWqFo9HGMYrTapsjCZHWFhitBV"
         alt="استعلام اینماد"
         class="h-auto w-[65px]"
-        style="cursor:pointer"
+        style="cursor: pointer"
         code="5sNv9NIWqFo9HGMYrTapsjCZHWFhitBV"
         (error)="enamadImageFailed.set(true)"
-      >
+      />
       }
     </a>
   </div>
