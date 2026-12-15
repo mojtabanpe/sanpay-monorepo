@@ -125,18 +125,26 @@ export class GdsHttpClient extends GdsClient {
   }
 
   /**
-   * استعلام وضعیت رزرو. نام و شکل ورودی (`reservationId`) از روی تایپ پاسخ
-   * webhook (که «خروجی متد report» است) برداشته شده و هنوز با مستند v6.3
-   * روی سرور واقعی تطبیق داده نشده؛ همگام‌سازی پیش‌فرض خاموش است و حالت
-   * dry-run برای همین تطبیق است. پاسخ آرایه یا شیء را می‌پذیرد.
+   * استعلام وضعیت رزرو (بخش ۱۲ مستند v6.3 — متد `report`).
+   *
+   * ورودی رسمی `POST /report` طبق مستند v6.3 و کالکشن Postman شامل `sessionId`
+   * و `reserveId` (عددی) است و در صورت استعلام با `externalId` متنی، `reserveId`
+   * باید `0` فرستاده شود. خروجی `response` دارای فیلد `reservationId` است.
+   * پاسخ آرایه یا شیء را می‌پذیرد و فقط تطبیق قطعی شناسه قبول می‌شود.
    */
   async report(reservationId: string): Promise<GdsReserveReport | null> {
+    const wanted = String(reservationId).trim();
+    if (!wanted) {
+      return null;
+    }
+    const numericId = /^\d+$/.test(wanted) ? Number(wanted) : 0;
+    const payload: Record<string, unknown> =
+      numericId > 0
+        ? { reserveId: numericId, externalId: '' }
+        : { reserveId: 0, externalId: wanted };
     const response = await this.call<GdsReserveReport | GdsReserveReport[]>(
       'report',
-      {
-        reservationId: Number(reservationId) || reservationId,
-        lang: this.lang,
-      },
+      payload,
     );
     const list = Array.isArray(response)
       ? response
@@ -145,14 +153,21 @@ export class GdsHttpClient extends GdsClient {
         : [];
     // فقط تطبیق قطعی شناسه؛ تک‌نتیجهٔ بدون شناسه یا با شناسهٔ دیگر پذیرفته
     // نمی‌شود — گزارش رزرو دیگری نباید به پول این رزرو اثر بگذارد.
-    const wanted = String(reservationId).trim();
     return (
-      list.find(
-        (item) =>
-          item?.reservationId !== undefined &&
-          item?.reservationId !== null &&
-          String(item.reservationId).trim() === wanted,
-      ) ?? null
+      list.find((item) => {
+        if (numericId > 0) {
+          return (
+            item?.reservationId !== undefined &&
+            item?.reservationId !== null &&
+            String(item.reservationId).trim() === wanted
+          );
+        }
+        return (
+          item?.externalId !== undefined &&
+          item?.externalId !== null &&
+          String(item.externalId).trim() === wanted
+        );
+      }) ?? null
     );
   }
 
