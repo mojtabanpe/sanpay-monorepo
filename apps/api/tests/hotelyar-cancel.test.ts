@@ -538,6 +538,129 @@ test('sync: dry-run writes nothing; not-found and errors never credit', async ()
 
 // ─── تطبیق قطعی شناسه ───────────────────────────────────────────────────────
 
+test('http report: sends v6.3 reserveId/externalId payload and parses documented response', async () => {
+  const calls: { method: string; body: Record<string, unknown> }[] = [];
+  const sampleV63Response = {
+    reservationId: 11481,
+    hotelId: 256,
+    hotelName: 'Esteghlal 2',
+    status: 0,
+    currentReserve: {
+      operation: 0,
+      operationName: 'Current reserve',
+      detail: {
+        price: {
+          totalCustomerPrice: 3000000,
+          totalAgencyCommission: 300000,
+          totalHotelPrice: 2700000,
+        },
+      },
+    },
+    changesLog: [
+      {
+        changeId: 20309,
+        operationDate: '2020-09-07 12:11:17.786964',
+        detail: {
+          price: {
+            totalCustomerPrice: 0,
+            totalAgencyCommission: 0,
+            totalHotelPrice: 0,
+            totalCustomerPenalty: 487500,
+            totalReturnToCustomer: 655000,
+          },
+          changes: [
+            {
+              passenger: 'test',
+              operation: 1,
+              operationName: 'کنسل',
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const client = (response: unknown) => {
+    const c: any = Object.create(GdsHttpClient.prototype);
+    c.lang = 2;
+    c.call = async (method: string, body: Record<string, unknown>) => {
+      calls.push({ method, body });
+      return response;
+    };
+    return c as GdsHttpClient;
+  };
+
+  // استعلام با reserveId عددی (مستند v6.3 صفحه ۳۲ و Postman): reserveId عددی، بدون reservationId و lang
+  const byReserveId = await client(sampleV63Response).report('11481');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'report');
+  assert.deepEqual(calls[0].body, { reserveId: 11481, externalId: '' });
+  assert.equal('reservationId' in calls[0].body, false);
+  assert.equal('lang' in calls[0].body, false);
+  assert.equal(byReserveId?.reservationId, 11481);
+  assert.equal(byReserveId?.status, 0);
+  assert.equal(
+    byReserveId?.changesLog?.[0]?.detail?.price?.totalReturnToCustomer,
+    655000,
+  );
+
+  // استعلام با externalId متنی: reserveId باید 0 و externalId مقدار متنی باشد
+  const byExternal = await client({
+    reservationId: 11481,
+    externalId: 'EXT-53386507',
+    status: 0,
+  }).report('EXT-53386507');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body, {
+    reserveId: 0,
+    externalId: 'EXT-53386507',
+  });
+  assert.equal(byExternal?.reservationId, 11481);
+
+  // ورودی خالی: هیچ فراخوانی به سرور نمی‌فرستد
+  assert.equal(await client(sampleV63Response).report('   '), null);
+  assert.equal(calls.length, 2);
+
+  // تست سطح HTTP (fetch) با envelope رسمی v6.3
+  const origFetch = globalThis.fetch;
+  const sent: { url: string; body: Record<string, unknown> }[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    sent.push({
+      url: String(url),
+      body: JSON.parse(String(init?.body ?? '{}')),
+    });
+    return new Response(
+      JSON.stringify({
+        status: true,
+        errorCode: 0,
+        description: 'Success',
+        response: { ...sampleV63Response, reservationId: 1014242 },
+        datetime: '2023-04-18 15:26:05',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+  try {
+    const httpClient: any = Object.create(GdsHttpClient.prototype);
+    httpClient.baseUrl = 'https://apidemo.worldgds.com';
+    httpClient.apiKey = 'test-key';
+    httpClient.lang = 2;
+    httpClient.sessionId = 'sess-123';
+    httpClient.sessionExpiresAt = Date.now() + 60_000;
+    const wireResult = await (httpClient as GdsHttpClient).report('1014242');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://apidemo.worldgds.com/report');
+    assert.deepEqual(sent[0].body, {
+      reserveId: 1014242,
+      externalId: '',
+      sessionId: 'sess-123',
+    });
+    assert.equal(wireResult?.reservationId, 1014242);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test('http report: only an exact reservationId match is accepted', async () => {
   const client = (response: unknown) => {
     const c: any = Object.create(GdsHttpClient.prototype);
