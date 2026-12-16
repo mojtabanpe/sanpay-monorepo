@@ -19,6 +19,7 @@ import { UpgService } from '../src/app/upg/upg.service';
 import {
   HotelCancelService,
   tehranToday,
+  toCancelInfo,
 } from '../src/app/tourism/hotel-cancel.service';
 import { sanitizeEmployeeStatusNote } from '../src/app/tourism/providers/provider-id';
 import { TourismService } from '../src/app/tourism/tourism.service';
@@ -1234,4 +1235,30 @@ test('Hotelyar webhook and manual approve keep an active request pending until p
   assert.equal(db.cancelRequests.get(id).status, 'PENDING');
   assert.equal(db.cancelRequests.get(id).refundAmount, null);
   assert.deepEqual(refunds(db), []);
+});
+
+test('toCancelInfo and cancel request writes sanitize supplier/gateway names in note', async () => {
+  const info = toCancelInfo({
+    status: 'APPROVED',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    decidedAt: new Date('2026-01-02T00:00:00Z'),
+    note: 'رزرو از سمت هتل‌یار لغو شد',
+    refundAmount: 37500000n,
+  });
+  assert.equal(info?.note, 'رزرو از سمت هتل لغو شد');
+  assert.doesNotMatch(info?.note ?? '', /هتل.?یار|اقامت|تومن|worldgds|grs/i);
+
+  const { db, cancels } = cancelSetup();
+  db.bookings.get('b1').provider = 'eg';
+  await cancels.request('emp', 'b1');
+  const id = [...db.cancelRequests.keys()][0];
+  await cancels.approve(id, 'admin1', 700, 'تأیید از سمت اقامت۲۴');
+  assert.equal(db.cancelRequests.get(id).note, 'تأیید از سمت هتل');
+  assert.equal(db.bookings.get('b1').statusNote, 'تأیید از سمت هتل');
+
+  const setup2 = cancelSetup();
+  await setup2.cancels.request('emp', 'b1');
+  const id2 = [...setup2.db.cancelRequests.keys()][0];
+  await setup2.cancels.reject(id2, 'admin1', 'رد از سمت هتل‌یار');
+  assert.equal(setup2.db.cancelRequests.get(id2).note, 'رد از سمت هتل');
 });

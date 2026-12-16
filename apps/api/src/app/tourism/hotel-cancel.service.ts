@@ -10,6 +10,7 @@ import {
   HotelCancelRequestStatus,
 } from '@sanpay/models';
 import { PrismaService } from '../prisma/prisma.service';
+import { sanitizeEmployeeStatusNote } from './providers/provider-id';
 import { TourismWebhookService } from './tourism-webhook.service';
 
 const PROVIDER_NAMES: Record<string, string> = {
@@ -43,7 +44,7 @@ export function toCancelInfo(
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     decidedAt: row.decidedAt?.toISOString() ?? null,
-    note: row.note,
+    note: sanitizeEmployeeStatusNote(row.note),
     refundAmount: row.refundAmount === null ? null : Number(row.refundAmount),
   };
 }
@@ -178,17 +179,18 @@ export class HotelCancelService {
     if (!Number.isSafeInteger(refund) || refund < 0) {
       throw new BadRequestException('مبلغ برگشتی نامعتبر است');
     }
+    const cleanNote = sanitizeEmployeeStatusNote(note) ?? '';
     const refunded = await this.webhook.cancelRequested(
       req.bookingId,
       BigInt(refund),
-      note,
+      cleanNote,
       async (tx, amount) => {
         const done = await tx.hotelCancelRequest.updateMany({
           where: { id, status: 'PENDING' },
           data: {
             status: 'APPROVED',
             refundAmount: amount,
-            note,
+            note: cleanNote,
             decidedById: adminId,
             decidedAt: new Date(),
           },
@@ -204,6 +206,7 @@ export class HotelCancelService {
   /** تأمین‌کننده کنسلی را نپذیرفت: رزرو قطعی می‌ماند و درخواست «باطل شد» */
   async reject(id: string, adminId: string, note: string) {
     const req = await this.pending(id);
+    const cleanNote = sanitizeEmployeeStatusNote(note) ?? '';
     await this.prisma.$transaction(async (tx) => {
       const back = await tx.hotelBooking.updateMany({
         where: { id: req.bookingId, status: 'CANCEL_REQUESTED' },
@@ -216,7 +219,7 @@ export class HotelCancelService {
         where: { id, status: 'PENDING' },
         data: {
           status: 'REJECTED',
-          note,
+          note: cleanNote,
           decidedById: adminId,
           decidedAt: new Date(),
         },
