@@ -425,6 +425,36 @@ test('preview: penalty 300 → 700 split cash 400 + tourism 300, read-only', asy
   assert.equal((await service.preview('777')).booking.referenceNo, 'REF1');
 });
 
+test('preview & execute: Hotelyar status -1 (rejected booking) with empty changesLog refunds full amount', async () => {
+  for (const status of [-1, '-1'] as const) {
+    const { db, service } = setup(
+      { reservationId: 777, externalId: 'REF1', status, changesLog: [] },
+      { status: 'PENDING' },
+    );
+    const p = await service.preview('REF1');
+    assert.equal(p.allowed, true, p.blockReason ?? '');
+    assert.equal(p.mode, 'cancel');
+    assert.equal(p.provider.result, 'ok');
+    assert.equal(p.provider.status, '-1');
+    assert.equal(p.provider.decision, 'refund');
+    assert.equal(p.provider.refund, '1000');
+    assert.equal(p.provider.deduction, '0');
+    assert.equal(p.provider.reason, 'درخواست رزرو از سمت هتل‌یار رد شد');
+    assert.equal(p.totals.planned, '1000');
+
+    const result = await service.execute('REF1', p.fingerprint, ADMIN);
+    assert.equal(result.outcome, 'applied');
+    assert.equal(result.refunded, '1000');
+    assert.deepEqual(refunds(db), [['personal', 400n], ['welfare', 600n]]);
+    const booking = db.state.bookings.get('b1');
+    assert.equal(booking.status, 'CANCELED');
+    assert.equal(booking.refundedAmount, 1000n);
+    assert.equal(booking.payable, 0n);
+    assert.equal(booking.statusNote, 'درخواست رزرو از سمت هتل‌یار رد شد');
+    await conflictOf(service.execute('REF1', p.fingerprint, ADMIN));
+  }
+});
+
 // ─── اجرا ───────────────────────────────────────────────────────────────────
 
 test('execute: refunds exactly the previewed split once and records the action', async () => {
@@ -580,6 +610,8 @@ test('blocked: uncertain, mismatched, errored or inconsistent cases never credit
     ['penalty only', cancelReport({ totalCustomerPenalty: 200 }), {}, /قطعی نیست/, () => undefined],
     ['partial cancel', { ...cancelReport({ totalReturnToCustomer: 500 }), changesLog: [{ changeId: 1, detail: { price: { totalReturnToCustomer: 500 }, changes: [{ operation: 1 }, { operation: 2 }] } }] }, {}, /قطعی نیست/, () => undefined],
     ['not canceled', { reservationId: 777, externalId: 'REF1', status: 'Booked' }, {}, /اعلام نکرده/, () => undefined],
+    ['pending status 0', { reservationId: 777, externalId: 'REF1', status: 0, changesLog: [] }, { status: 'PENDING' }, /اعلام نکرده/, () => undefined],
+    ['confirmed status 1', { reservationId: 777, externalId: 'REF1', status: 1, changesLog: [] }, {}, /اعلام نکرده/, () => undefined],
     ['not found', null, {}, /برنگرداند/, () => undefined],
     ['identity mismatch', cancelReport({ totalReturnToCustomer: 700 }, { reservationId: 778 }), {}, /مغایرت/, () => undefined],
     ['externalId mismatch', cancelReport({ totalReturnToCustomer: 700 }, { externalId: 'OTHER' }), {}, /مغایرت/, () => undefined],
