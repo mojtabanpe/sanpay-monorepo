@@ -5,6 +5,7 @@ import {
   cancellationKind,
   decideCancellation,
   statusSaysCanceled,
+  statusSaysConfirmedFullCancel,
   statusSaysRejected,
 } from '../src/app/tourism/providers/hotelyar/hotelyar-cancel';
 import { GdsReserveReport } from '../src/app/tourism/providers/hotelyar/gds.types';
@@ -174,6 +175,91 @@ test('decideCancellation: status -1 (rejected booking) refunds full amount unles
     ).kind,
     'review',
   );
+});
+
+test('decideCancellation: confirmed booking cancel requires status 1 + totalNights 0; remaining nights → partial review', () => {
+  // تشخیص status 1 + totalNights 0 (عددی و رشته‌ای)
+  assert.equal(
+    statusSaysConfirmedFullCancel({ reservationId: 1, status: 1, totalNights: 0 }),
+    true,
+  );
+  assert.equal(
+    statusSaysConfirmedFullCancel({ reservationId: 1, status: '1', totalNights: '0' }),
+    true,
+  );
+  assert.equal(
+    statusSaysCanceled({ reservationId: 1, status: 1, totalNights: 0 }),
+    true,
+  );
+
+  // رشتهٔ خالی یا نبودن totalNights هرگز صفر حساب نمی‌شود (از جمله در status: 0 مستند ۶.۳)
+  for (const report of [
+    { reservationId: 1, status: 0, totalNights: '' },
+    { reservationId: 1, status: '0', totalNights: '' },
+    { reservationId: 1, status: 0, totalNights: 0 },
+    { reservationId: 1, status: 1, totalNights: '' },
+    { reservationId: 1, status: 1, totalNights: '   ' },
+    { reservationId: 1, status: 1 },
+    { reservationId: 1, status: 1, totalNights: 2 },
+  ]) {
+    assert.equal(statusSaysConfirmedFullCancel(report), false);
+    assert.deepEqual(decideCancellation(report, 1000n), { kind: 'none' });
+  }
+
+  // status: 1 + totalNights: 0 با changesLog معتبر → refund
+  for (const [status, totalNights] of [
+    [1, 0],
+    ['1', '0'],
+  ] as const) {
+    const withPenalty = decideCancellation(
+      {
+        ...cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }),
+        status,
+        totalNights,
+      },
+      1000n,
+    );
+    assert.equal(withPenalty.kind, 'refund');
+    assert.equal(withPenalty.kind === 'refund' && withPenalty.refund, 700n);
+
+    const zeroPenalty = decideCancellation(
+      {
+        ...cancelReport({ totalCustomerPenalty: 0 }),
+        status,
+        totalNights,
+      },
+      1000n,
+    );
+    assert.equal(zeroPenalty.kind, 'refund');
+    assert.equal(zeroPenalty.kind === 'refund' && zeroPenalty.refund, 1000n);
+  }
+
+  // status: 1 + totalNights: 0 بدون مبلغ در changesLog → review (هرگز مبلغ حدس زده نمی‌شود)
+  for (const report of [
+    { reservationId: 1, status: 1, totalNights: 0, changesLog: [] },
+    { reservationId: 1, status: '1', totalNights: '0' },
+    { ...cancelReport({}), status: 1, totalNights: 0 },
+  ]) {
+    assert.equal(decideCancellation(report, 1000n).kind, 'review');
+  }
+
+  // status: 1 + totalNights > 0 + عملیات کنسلی در changesLog → لغو جزئی → review
+  for (const report of [
+    { ...cancelReport({ totalReturnToCustomer: 500 }), status: 1, totalNights: 2 },
+    { ...cancelReport({ totalReturnToCustomer: 1000 }), status: '1', totalNights: '1' },
+    {
+      reservationId: 1,
+      status: 1,
+      totalNights: 2,
+      changesLog: [
+        { changeId: 8, detail: { price: { totalReturnToCustomer: 500 }, changes: [{ operation: 1 }] } },
+        { changeId: 9, detail: { price: {}, changes: [{ operation: 2 }] } },
+      ],
+    },
+  ]) {
+    assert.equal(cancellationKind(report), 'partial');
+    assert.equal(decideCancellation(report, 1000n).kind, 'review');
+  }
 });
 
 // ─── DB حافظه‌ای با قفل سطری شبیه PostgreSQL ────────────────────────────────

@@ -37,17 +37,50 @@ export const CANCEL_ACTIONS = new Set([
 /**
  * لغو کامل است اگر آخرین سطر changesLog فقط عملیات کنسلی (operation = 1)
  * داشته باشد. ترکیب کنسلی با عملیات دیگر (مثلاً کنسلی یک مسافر و تغییر
- * دیگری) لغو جزئی است و خودکار تصمیم نمی‌گیریم.
+ * دیگری) یا باقی‌ماندن شب فعال در رزرو تأییدشده (`status: 1` و `totalNights > 0`)
+ * لغو جزئی است و خودکار تصمیم نمی‌گیریم.
  */
 export function cancellationKind(
   report: GdsReserveReport | undefined,
 ): 'full' | 'partial' | 'none' {
+  const remainingNights =
+    statusIsConfirmed(report) && (numeric(report?.totalNights) ?? 0) > 0;
   const changes = lastChange(report)?.detail?.changes ?? [];
   const cancels = changes.filter((change) => Number(change.operation) === 1);
   if (cancels.length === 0) {
-    return 'none';
+    return remainingNights && hasAnyCancelOperation(report)
+      ? 'partial'
+      : 'none';
+  }
+  if (remainingNights) {
+    return 'partial';
   }
   return cancels.length === changes.length ? 'full' : 'partial';
+}
+
+function statusIsConfirmed(report: GdsReserveReport | undefined): boolean {
+  const status = report?.status;
+  return status === 1 || (typeof status === 'string' && status.trim() === '1');
+}
+
+function hasAnyCancelOperation(report: GdsReserveReport | undefined): boolean {
+  return (report?.changesLog ?? []).some((entry) =>
+    (entry.detail?.changes ?? []).some(
+      (change) => Number(change.operation) === 1,
+    ),
+  );
+}
+
+/**
+ * کنسلی کامل پس از تأیید رزرو در هتل‌یار:
+ * طبق تأیید رسمی پشتیبانی فنی هتل‌یار (WorldGDS)، پس از بوک قطعی `status`
+ * برابر `1` (یا `'1'`) می‌ماند ولی `totalNights` صراحتاً `0` (یا `'0'`) می‌شود.
+ * رشتهٔ خالی (`""`) یا نبودن `totalNights` هرگز صفر حساب نمی‌شود.
+ */
+export function statusSaysConfirmedFullCancel(
+  report: GdsReserveReport | undefined,
+): boolean {
+  return statusIsConfirmed(report) && numeric(report?.totalNights) === 0;
 }
 
 /**
@@ -64,11 +97,11 @@ export function statusSaysRejected(
   );
 }
 
-/** وضعیت گزارش صراحتاً لغو/رد است؟ (کدهای عددی ناشناخته عمداً «نه» هستند؛ `-1` = رد درخواست بوک) */
+/** وضعیت گزارش صراحتاً لغو/رد است؟ (کدهای عددی ناشناخته عمداً «نه» هستند؛ `-1` = رد بوک، `1` + `totalNights: 0` = کنسلی کامل پس از بوک) */
 export function statusSaysCanceled(
   report: GdsReserveReport | undefined,
 ): boolean {
-  if (statusSaysRejected(report)) {
+  if (statusSaysRejected(report) || statusSaysConfirmedFullCancel(report)) {
     return true;
   }
   const status = report?.status;
