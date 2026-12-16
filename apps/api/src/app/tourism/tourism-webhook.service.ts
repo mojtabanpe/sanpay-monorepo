@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
 import { Tx } from '../upg/upg.types';
 import { providerRial } from './providers/money';
+import { sanitizeEmployeeStatusNote } from './providers/provider-id';
 import {
   GdsReserveReport,
   GdsWebhookEventPayload,
@@ -341,7 +342,9 @@ export class TourismWebhookService {
       }
 
       const refund = paid ? clamp(decision.refund, booking.amount) : 0n;
-      const description = `${decision.reason} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+      const cleanReason =
+        sanitizeEmployeeStatusNote(decision.reason) ?? decision.reason;
+      const description = `${cleanReason} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
       const refunded = await this.creditBack(tx, booking, refund, description);
       assertExpected(refunded, expectedRefund);
 
@@ -350,7 +353,7 @@ export class TourismWebhookService {
         data: {
           status,
           canceledAt: new Date(),
-          statusNote: decision.reason,
+          statusNote: cleanReason,
           // بدهی به هتل‌یار بابت رزرو ناموفق، جریمهٔ کنسلی است نه کل مبلغ
           payable: booking.amount - clamp(decision.refund, booking.amount),
           refundedAmount: refunded,
@@ -368,7 +371,7 @@ export class TourismWebhookService {
           data: {
             status: 'APPROVED',
             refundAmount: refunded,
-            note: decision.reason,
+            note: cleanReason,
             decidedById: requestApproval.adminId,
             decidedAt: new Date(),
           },
@@ -419,14 +422,15 @@ export class TourismWebhookService {
           'این رزرو در انتظار کنسلی نیست یا قبلاً تعیین تکلیف شده',
         );
       }
-      const description = `${note} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+      const cleanNote = sanitizeEmployeeStatusNote(note) ?? '';
+      const description = `${cleanNote} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
       const refunded = await this.creditBack(tx, booking, refund, description);
       await tx.hotelBooking.update({
         where: { id: bookingId },
         data: {
           status: 'CANCELED',
           canceledAt: new Date(),
-          statusNote: note,
+          statusNote: cleanNote,
           // جریمهٔ کنسلی بدهی ما به تأمین‌کننده است، نه کل مبلغ
           payable: booking.amount - refund,
           refundedAmount: refunded,
