@@ -247,7 +247,7 @@
       <div hlmSheetFooter>
         <button type="button" hlmBtn [disabled]="busy()" (click)="pay()">
           @if (redirecting()) { در حال انتقال به درگاه… } @else if (busy()) { در
-          حال ثبت… } @else if (cardAmount() > 0) { رفتن به درگاه } @else { تأیید
+          حال ثبت… } @else if (cardAmount() > 0) { ورود به درگاه پرداخت } @else { تأیید
           و پرداخت }
         </button>
         <button
