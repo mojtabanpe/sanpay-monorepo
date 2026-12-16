@@ -176,19 +176,19 @@ export class HotelyarProvider extends HotelProvider {
 
   async cancel(): Promise<ProviderCancelResult> {
     throw new NotImplementedException(
-      'کنسلی رزروهای هتل‌یار از طریق اپ ممکن نیست؛ با واحد رفاه تماس بگیرید',
+      'کنسلی این رزرو از طریق اپ ممکن نیست؛ با واحد رفاه تماس بگیرید',
     );
   }
 
   async acceptCancel(): Promise<ProviderCancelResult> {
     throw new NotImplementedException(
-      'کنسلی رزروهای هتل‌یار از طریق اپ ممکن نیست؛ با واحد رفاه تماس بگیرید',
+      'کنسلی این رزرو از طریق اپ ممکن نیست؛ با واحد رفاه تماس بگیرید',
     );
   }
 
   async rejectCancel(): Promise<ProviderCancelResult> {
     throw new NotImplementedException(
-      'کنسلی رزروهای هتل‌یار از طریق اپ ممکن نیست؛ با واحد رفاه تماس بگیرید',
+      'کنسلی این رزرو از طریق اپ ممکن نیست؛ با واحد رفاه تماس بگیرید',
     );
   }
 

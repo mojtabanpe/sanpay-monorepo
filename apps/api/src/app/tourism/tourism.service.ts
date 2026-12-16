@@ -45,6 +45,7 @@ import {
   ProviderKey,
   providerOf,
   sameProvider,
+  sanitizeEmployeeStatusNote,
 } from './providers/provider-id';
 
 /**
@@ -531,7 +532,7 @@ export class TourismService {
           status: 'REJECTED',
           canceledAt: new Date(),
           statusNote:
-            'نهایی‌سازی رزرو نزد تأمین‌کننده انجام نشد؛ مبلغ برگشت داده شد',
+            'نهایی‌سازی رزرو نزد هتل انجام نشد؛ مبلغ برگشت داده شد',
         },
       });
       await this.prisma.hotelBooking.update({
@@ -624,7 +625,7 @@ export class TourismService {
       id: booking.id,
       referenceNo: booking.referenceNo,
       status: booking.status as BookingStatus,
-      providerName: PROVIDER_NAMES[booking.provider as ProviderKey] ?? '',
+      providerName: '',
       hotelName: booking.hotelName,
       roomType: booking.roomType,
       checkin,
@@ -634,7 +635,7 @@ export class TourismService {
       amount: Number(booking.amount),
       walletName,
       remainingAfter,
-      statusNote: booking.statusNote ?? null,
+      statusNote: sanitizeEmployeeStatusNote(booking.statusNote),
       refundedAmount:
         booking.refundedAmount == null ? null : Number(booking.refundedAmount),
       cancellationFee:

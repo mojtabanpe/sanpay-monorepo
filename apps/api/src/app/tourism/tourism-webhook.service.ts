@@ -161,7 +161,7 @@ export class TourismWebhookService {
       await this.applyProviderCancel(
         booking,
         decision.kind === 'none'
-          ? { kind: 'review', reason: 'لغو از سمت هتل‌یار — نیازمند بررسی' }
+          ? { kind: 'review', reason: 'لغو از سمت هتل — نیازمند بررسی' }
           : decision,
         `webhook:${action}`,
         evidence,
@@ -230,7 +230,7 @@ export class TourismWebhookService {
             where: { id: booking.id },
             data: {
               payable: hotelPrice(report) ?? booking.payable,
-              statusNote: 'رزرو از سمت هتل‌یار تغییر کرد',
+              statusNote: 'رزرو از سمت هتل تغییر کرد',
             },
           });
           return;

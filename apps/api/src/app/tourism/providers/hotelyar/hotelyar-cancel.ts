@@ -123,7 +123,7 @@ export function decideCancellation(
   if (kind === 'partial') {
     return {
       kind: 'review',
-      reason: 'لغو جزئی از سمت هتل‌یار — نیازمند بررسی',
+      reason: 'لغو جزئی از سمت هتل — نیازمند بررسی',
     };
   }
   const rejected = statusSaysRejected(report);
@@ -151,14 +151,14 @@ export function decideCancellation(
   if (refund === null) {
     return {
       kind: 'review',
-      reason: 'لغو از سمت هتل‌یار؛ مبلغ برگشتی اعلام نشده — نیازمند بررسی',
+      reason: 'لغو از سمت هتل؛ مبلغ برگشتی اعلام نشده — نیازمند بررسی',
     };
   }
   if (refund < 0n || refund > amount) {
     return {
       kind: 'review',
       reason:
-        'لغو از سمت هتل‌یار؛ مبلغ برگشتی با مبلغ رزرو نمی‌خواند — نیازمند بررسی',
+        'لغو از سمت هتل؛ مبلغ برگشتی با مبلغ رزرو نمی‌خواند — نیازمند بررسی',
     };
   }
   return {
@@ -167,9 +167,9 @@ export function decideCancellation(
     reason:
       refund === amount
         ? rejected
-          ? 'درخواست رزرو از سمت هتل‌یار رد شد'
-          : 'رزرو از سمت هتل‌یار لغو شد'
-        : 'رزرو از سمت هتل‌یار با جریمه لغو شد',
+          ? 'درخواست رزرو از سمت هتل رد شد'
+          : 'رزرو از سمت هتل لغو شد'
+        : 'رزرو از سمت هتل با جریمه لغو شد',
   };
 }
 

@@ -20,9 +20,13 @@ export const SUPPLIER_NAME_PATTERNS: readonly RegExp[] = [
   /هتل[‌\s]*یار/g,
   /اقامت[‌\s]*(۲۴|24|٢٤)/g,
   /hotel\s*yar/gi,
+  /world\s*gds/gi,
   /eghamat\s*(24)?/gi,
   /grs\s*channel/gi,
   /\bgrs\b/gi,
+  /تومن/g,
+  /toman\s*pay/gi,
+  /\btoman\b/gi,
 ];
 
 export function stripSupplierNames(value: string): string {

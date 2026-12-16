@@ -20,7 +20,7 @@ import {
 
 export class GrsRequestFailure extends BadGatewayException {
   constructor(readonly diagnostic: string) {
-    super('ارتباط با سرویس اقامت۲۴ ناموفق بود');
+    super('ارتباط با سرویس رزرو هتل ناموفق بود');
   }
 }
 
@@ -35,7 +35,7 @@ function wait(ms: number): Promise<void> {
 
 function row(value: unknown): Row {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new BadGatewayException('پاسخ نامعتبر سرویس اقامت۲۴');
+    throw new BadGatewayException('پاسخ نامعتبر سرویس رزرو هتل');
   return value as Row;
 }
 /**
@@ -55,7 +55,7 @@ function rows(value: unknown): Row[] {
       .sort(([a], [b]) => Number(a) - Number(b))
       .map(([, item]) => row(item));
   }
-  throw new BadGatewayException('فهرست نامعتبر سرویس اقامت۲۴');
+  throw new BadGatewayException('فهرست نامعتبر سرویس رزرو هتل');
 }
 function property(value: unknown): GrsPropertyDetails {
   const p = row(value);
@@ -87,7 +87,7 @@ export class GrsHttpClient extends GrsClient {
           )
             throw error instanceof GrsRateLimitError
               ? new HttpException(
-                  'تعداد درخواست‌ها به سرویس اقامت۲۴ بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید',
+                  'تعداد درخواست‌ها به سرویس رزرو هتل بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید',
                   HttpStatus.TOO_MANY_REQUESTS,
                 )
               : error;
@@ -110,12 +110,12 @@ export class GrsHttpClient extends GrsClient {
       : process.env.GRS_CLIENT_TOKEN;
     if (!token)
       throw new ServiceUnavailableException(
-        'توکن سرویس اقامت۲۴ تنظیم نشده است',
+        'سرویس رزرو هتل پیکربندی نشده است',
       );
     const base = process.env.GRS_URL ?? 'https://hotel-test-01.denv.ir';
     const url = new URL(`${base.replace(/\/$/, '')}${path}`);
     if (url.protocol !== 'https:')
-      throw new ServiceUnavailableException('آدرس سرویس اقامت۲۴ باید امن باشد');
+      throw new ServiceUnavailableException('پیکربندی سرویس رزرو هتل نامعتبر است');
     let httpStatus: number | undefined;
     let providerCode: number | undefined;
     try {
@@ -175,18 +175,18 @@ export class GrsHttpClient extends GrsClient {
       const batch = rows(value[key]);
       const total = value['total'];
       if (!Number.isSafeInteger(total) || Number(total) < 0)
-        throw new BadGatewayException('تعداد نتایج اقامت۲۴ نامعتبر است');
+        throw new BadGatewayException('تعداد نتایج سرویس رزرو هتل نامعتبر است');
       for (const item of batch) {
         const id = item['id'] ?? item['property_id'];
         if (id === undefined || seen.has(id))
-          throw new BadGatewayException('صفحه‌بندی اقامت۲۴ نامعتبر است');
+          throw new BadGatewayException('صفحه‌بندی سرویس رزرو هتل نامعتبر است');
         seen.add(id);
       }
       result.push(...batch);
       if (result.length >= Number(total)) return result;
       if (!batch.length) break;
     }
-    throw new BadGatewayException('فهرست اقامت۲۴ ناقص دریافت شد');
+    throw new BadGatewayException('فهرست هتل‌ها ناقص دریافت شد');
   }
 
   async getCities(): Promise<GrsCity[]> {
@@ -293,7 +293,7 @@ export class GrsHttpClient extends GrsClient {
       typeof reserve['confirmation_code'] !== 'string' ||
       typeof reserve['status'] !== 'string'
     )
-      throw new BadGatewayException('پاسخ رزرو اقامت۲۴ نامعتبر است');
+      throw new BadGatewayException('پاسخ رزرو هتل نامعتبر است');
     return reserve as unknown as GrsReserveDetails;
   }
   reserve(request: GrsReserveRequest) {
