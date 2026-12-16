@@ -50,10 +50,27 @@ export function cancellationKind(
   return cancels.length === changes.length ? 'full' : 'partial';
 }
 
-/** وضعیت متنی گزارش صراحتاً لغو/رد است؟ (کدهای عددی ناشناخته عمداً «نه» هستند) */
+/**
+ * وضعیت گزارش صراحتاً رد شدن درخواست بوک در هتل‌یار است؟
+ * طبق تأیید رسمی پشتیبانی هتل‌یار (WorldGDS)، `status: -1` یعنی درخواست رزرو
+ * هیچ‌وقت تأیید نشده و رد شده است (جریمه صفر، کل مبلغ قابل استرداد).
+ */
+export function statusSaysRejected(
+  report: GdsReserveReport | undefined,
+): boolean {
+  const status = report?.status;
+  return (
+    status === -1 || (typeof status === 'string' && status.trim() === '-1')
+  );
+}
+
+/** وضعیت گزارش صراحتاً لغو/رد است؟ (کدهای عددی ناشناخته عمداً «نه» هستند؛ `-1` = رد درخواست بوک) */
 export function statusSaysCanceled(
   report: GdsReserveReport | undefined,
 ): boolean {
+  if (statusSaysRejected(report)) {
+    return true;
+  }
   const status = report?.status;
   return typeof status === 'string' && CANCEL_STATUS.test(status);
 }
@@ -76,7 +93,9 @@ export function decideCancellation(
       reason: 'لغو جزئی از سمت هتل‌یار — نیازمند بررسی',
     };
   }
-  const canceled = forced || kind === 'full' || statusSaysCanceled(report);
+  const rejected = statusSaysRejected(report);
+  const canceled =
+    forced || kind === 'full' || rejected || statusSaysCanceled(report);
   if (!canceled) {
     return { kind: 'none' };
   }
@@ -90,6 +109,9 @@ export function decideCancellation(
     refund = BigInt(providerRial(back));
   } else if (penalty === 0) {
     // جریمه صراحتاً صفر اعلام شده — کل مبلغ برمی‌گردد
+    refund = amount;
+  } else if (rejected && penalty === null) {
+    // رد درخواست بوک (status: -1) بدون جریمه یا مبلغ صریح در changesLog: کل مبلغ قابل استرداد است
     refund = amount;
   }
 
@@ -111,7 +133,9 @@ export function decideCancellation(
     refund,
     reason:
       refund === amount
-        ? 'رزرو از سمت هتل‌یار لغو شد'
+        ? rejected
+          ? 'درخواست رزرو از سمت هتل‌یار رد شد'
+          : 'رزرو از سمت هتل‌یار لغو شد'
         : 'رزرو از سمت هتل‌یار با جریمه لغو شد',
   };
 }

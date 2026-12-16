@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import {
   cancellationKind,
   decideCancellation,
+  statusSaysCanceled,
+  statusSaysRejected,
 } from '../src/app/tourism/providers/hotelyar/hotelyar-cancel';
 import { GdsReserveReport } from '../src/app/tourism/providers/hotelyar/gds.types';
 import { TourismWebhookService } from '../src/app/tourism/tourism-webhook.service';
@@ -90,6 +92,87 @@ test('decideCancellation: unknown, oversized or partial → review, never credit
   assert.equal(
     decideCancellation({ reservationId: 1, status: 3 }, 1000n).kind,
     'none',
+  );
+  assert.equal(
+    decideCancellation({ reservationId: 1, status: 0 }, 1000n).kind,
+    'none',
+  );
+  assert.equal(
+    decideCancellation({ reservationId: 1, status: 1 }, 1000n).kind,
+    'none',
+  );
+  assert.equal(
+    decideCancellation({ reservationId: 1, status: -2 }, 1000n).kind,
+    'none',
+  );
+});
+
+test('decideCancellation: status -1 (rejected booking) refunds full amount unless changesLog overrides or conflicts', () => {
+  // تشخیص status -1 عددی و متنی
+  assert.equal(statusSaysRejected({ reservationId: 1, status: -1 }), true);
+  assert.equal(statusSaysRejected({ reservationId: 1, status: '-1' }), true);
+  assert.equal(statusSaysRejected({ reservationId: 1, status: ' -1 ' }), true);
+  assert.equal(statusSaysCanceled({ reservationId: 1, status: -1 }), true);
+  assert.equal(statusSaysCanceled({ reservationId: 1, status: '-1' }), true);
+  for (const status of [0, '0', 1, '1', 3, -2, '-2', undefined]) {
+    assert.equal(statusSaysRejected({ reservationId: 1, status }), false);
+    assert.equal(statusSaysCanceled({ reservationId: 1, status }), false);
+  }
+
+  // حالت عادی رد درخواست بوک: changesLog خالی یا غایب → کل مبلغ با پیام شفاف
+  for (const report of [
+    { reservationId: 1, status: -1 },
+    { reservationId: 1, status: -1, changesLog: [] },
+    { reservationId: 1, status: '-1', changesLog: [] },
+    { reservationId: 1, status: ' -1 ' },
+  ]) {
+    assert.deepEqual(decideCancellation(report, 440_000_000n), {
+      kind: 'refund',
+      refund: 440_000_000n,
+      reason: 'درخواست رزرو از سمت هتل‌یار رد شد',
+    });
+  }
+
+  // اگر در changesLog مبلغ برگشتی صریح آمده باشد از همان منطق تطابق مبلغ استفاده می‌شود
+  const withExplicitReturn = decideCancellation(
+    { ...cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }), status: -1 },
+    1000n,
+  );
+  assert.equal(withExplicitReturn.kind, 'refund');
+  assert.equal(withExplicitReturn.kind === 'refund' && withExplicitReturn.refund, 700n);
+
+  // مبلغ بیش از مبلغ رزرو یا منفی در changesLog → review (هرگز بیش‌پرداخت نمی‌شود)
+  assert.equal(
+    decideCancellation(
+      { ...cancelReport({ totalReturnToCustomer: 5000 }), status: -1 },
+      1000n,
+    ).kind,
+    'review',
+  );
+  assert.equal(
+    decideCancellation(
+      { ...cancelReport({ totalReturnToCustomer: -10 }), status: -1 },
+      1000n,
+    ).kind,
+    'review',
+  );
+
+  // جریمهٔ غیرصفر صریح در changesLog بدون totalReturnToCustomer → review
+  assert.equal(
+    decideCancellation(
+      { ...cancelReport({ totalCustomerPenalty: 200 }), status: -1 },
+      1000n,
+    ).kind,
+    'review',
+  );
+
+  // لغو جزئی حتی با status: -1 → review
+  assert.equal(
+    decideCancellation(
+      { ...cancelReport({ totalReturnToCustomer: 500 }, [1, 2]), status: -1 },
+      1000n,
+    ).kind,
+    'review',
   );
 });
 
