@@ -1,0 +1,503 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SmsService } from '../src/app/auth/sms.service';
+import {
+  cardPayoutCreditedBackSms,
+  cardPayoutRequestedSms,
+  cardPayoutSucceededSms,
+  flightConfirmedSms,
+  flightPriceDiffRefundSms,
+  flightRejectedRefundSms,
+  flightReviewSms,
+  hotelCancelRejectedSms,
+  hotelCancelRequestedSms,
+  hotelCanceledOrRejectedSms,
+  hotelConfirmedSms,
+  hotelOfflineConfirmedSms,
+  hotelPendingSms,
+  lateGatewayWalletCreditSms,
+  sanitizeSmsText,
+  walletRefundSms,
+} from '../src/app/auth/status-sms';
+import { HotelCancelService } from '../src/app/tourism/hotel-cancel.service';
+import { TourismWebhookService } from '../src/app/tourism/tourism-webhook.service';
+import { CardRefundService } from '../src/app/upg/card-refund.service';
+import { FlightsService } from '../src/app/tourism/flights/flights.service';
+
+const FORBIDDEN_RE =
+  /هتل[‌\s]*یار|اقامت[‌\s]*(۲۴|24|٢٤)|تومن|hotelyar|worldgds|eghamat|\bgrs\b|toman/i;
+
+function makeCapturingSms() {
+  const sent: { phone: string; text: string }[] = [];
+  const sms = {
+    notifyPlainText(phone: string, text: string) {
+      sent.push({ phone, text: sanitizeSmsText(text) });
+    },
+  } as unknown as SmsService;
+  return { sms, sent };
+}
+
+async function flushMicrotasks() {
+  await new Promise((r) => setTimeout(r, 15));
+}
+
+// ─── 1. SmsService bulk / console / fallback / OTP preservation ──────────────
+
+test('SmsService.sendPlainText posts to sms.ir v1/send/bulk with default line 1000910100', async () => {
+  const prevMode = process.env.SMS_MODE;
+  const prevKey = process.env.SMSIR_API_KEY;
+  const prevLine = process.env.SMSIR_LINE_NUMBER;
+  const origFetch = globalThis.fetch;
+
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    return new Response(JSON.stringify({ status: 1, message: 'موفق' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    process.env.SMS_MODE = 'smsir';
+    process.env.SMSIR_API_KEY = 'test-api-key';
+    delete process.env.SMSIR_LINE_NUMBER;
+
+    const svc = new SmsService();
+    await svc.sendPlainText('09121234567', 'صنعت‌پی: رزرو هتل تأیید شد.');
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://api.sms.ir/v1/send/bulk');
+    assert.equal(calls[0].init.method, 'POST');
+    const headers = calls[0].init.headers as Record<string, string>;
+    assert.equal(headers['X-API-KEY'], 'test-api-key');
+    const body = JSON.parse(String(calls[0].init.body));
+    assert.deepEqual(body, {
+      lineNumber: 1000910100,
+      messageText: 'صنعت‌پی: رزرو هتل تأیید شد.',
+      mobiles: ['09121234567'],
+    });
+
+    // خط سفارشی از env
+    process.env.SMSIR_LINE_NUMBER = '3000123456';
+    await svc.sendPlainText('09121234567', 'صنعت‌پی: تست خط');
+    const body2 = JSON.parse(String(calls[1].init.body));
+    assert.equal(body2.lineNumber, 3000123456);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevMode === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = prevMode;
+    if (prevKey === undefined) delete process.env.SMSIR_API_KEY;
+    else process.env.SMSIR_API_KEY = prevKey;
+    if (prevLine === undefined) delete process.env.SMSIR_LINE_NUMBER;
+    else process.env.SMSIR_LINE_NUMBER = prevLine;
+  }
+});
+
+test('SmsService.sendPlainText in SMS_MODE=console never calls fetch', async () => {
+  const prevMode = process.env.SMS_MODE;
+  const origFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = (async () => {
+    called = true;
+    throw new Error('should not call fetch');
+  }) as typeof fetch;
+
+  try {
+    process.env.SMS_MODE = 'console';
+    const svc = new SmsService();
+    await svc.sendPlainText('09120000000', 'صنعت‌پی: تست کنسول');
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevMode === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = prevMode;
+  }
+});
+
+test('SmsService.notifyPlainText is non-blocking and swallows sms.ir failures', async () => {
+  const prevMode = process.env.SMS_MODE;
+  const prevKey = process.env.SMSIR_API_KEY;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new Error('network down');
+  }) as typeof fetch;
+
+  try {
+    process.env.SMS_MODE = 'smsir';
+    process.env.SMSIR_API_KEY = 'test-key';
+    const svc = new SmsService();
+    assert.doesNotThrow(() =>
+      svc.notifyPlainText('09120000000', 'صنعت‌پی: پیامک تستی'),
+    );
+    await flushMicrotasks();
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevMode === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = prevMode;
+    if (prevKey === undefined) delete process.env.SMSIR_API_KEY;
+    else process.env.SMSIR_API_KEY = prevKey;
+  }
+});
+
+test('SmsService.sendOtp keeps using v1/send/verify unchanged', async () => {
+  const prevMode = process.env.SMS_MODE;
+  const prevKey = process.env.SMSIR_API_KEY;
+  const origFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string | URL) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ status: 1 }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    process.env.SMS_MODE = 'smsir';
+    process.env.SMSIR_API_KEY = 'test-key';
+    const svc = new SmsService();
+    await svc.sendOtp('09120000000', '123456');
+    assert.deepEqual(urls, ['https://api.sms.ir/v1/send/verify']);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevMode === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = prevMode;
+    if (prevKey === undefined) delete process.env.SMSIR_API_KEY;
+    else process.env.SMSIR_API_KEY = prevKey;
+  }
+});
+
+// ─── 2. Brand & anti-leak check across all message templates ─────────────────
+
+test('all status SMS templates use «صنعت‌پی» and contain zero supplier/gateway names', () => {
+  const messages = [
+    hotelConfirmedSms({ hotelName: 'اسپیناس', referenceNo: 'REF1', amount: 15_000_000 }),
+    hotelConfirmedSms({ hotelName: 'اسپیناس', referenceNo: 'REF1', amount: 14_000_000, saving: 1_000_000 }),
+    hotelPendingSms({ hotelName: 'درویشی', referenceNo: 'REF2', amount: 12_000_000 }),
+    hotelOfflineConfirmedSms({ hotelName: 'درویشی', referenceNo: 'REF2' }),
+    hotelCancelRequestedSms({ hotelName: 'درویشی', referenceNo: 'REF2' }),
+    hotelCancelRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2' }),
+    hotelCanceledOrRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2', status: 'CANCELED', refunded: 12_000_000 }),
+    hotelCanceledOrRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2', status: 'REJECTED', refunded: 12_000_000 }),
+    flightConfirmedSms({ referenceNo: 'PNR123', amount: 25_000_000 }),
+    flightReviewSms({ referenceNo: 'PNR123' }),
+    flightRejectedRefundSms({ referenceNo: 'PNR123', amount: 25_000_000 }),
+    flightPriceDiffRefundSms({ referenceNo: 'PNR123', amount: 500_000 }),
+    walletRefundSms({ purpose: 'HOTEL', amount: 10_000_000 }),
+    walletRefundSms({ purpose: 'FLIGHT', amount: 20_000_000 }),
+    walletRefundSms({ purpose: 'STORE', amount: 3_000_000 }),
+    lateGatewayWalletCreditSms({ amount: 5_000_000 }),
+    cardPayoutRequestedSms({ amount: 8_000_000 }),
+    cardPayoutSucceededSms({ amount: 8_000_000 }),
+    cardPayoutCreditedBackSms({ amount: 8_000_000 }),
+  ];
+
+  for (const msg of messages) {
+    assert.match(msg, /صنعت‌پی/, `missing brand in: ${msg}`);
+    assert.doesNotMatch(msg, FORBIDDEN_RE, `supplier/gateway leaked in: ${msg}`);
+  }
+
+  assert.equal(
+    sanitizeSmsText('رزرو از سمت هتل‌یار و اقامت۲۴ و درگاه تومن با WorldGDS/GRS'),
+    'رزرو از سمت هتل و هتل و درگاه پرداخت با هتل/هتل',
+  );
+});
+
+// ─── 3. Hotel cancel request, reject, offline confirm, and cancel/refund SMS ─
+
+test('HotelCancelService & TourismWebhookService send single SMS per transition without duplicates', async () => {
+  const { sms, sent } = makeCapturingSms();
+  const booking: any = {
+    id: 'b1',
+    employeeId: 'emp1',
+    provider: 'hy',
+    providerReserveId: '777',
+    referenceNo: 'HY-777',
+    hotelName: 'پارسیان',
+    checkin: new Date('2099-05-01T00:00:00Z'),
+    amount: 10_000_000n,
+    payable: 10_000_000n,
+    status: 'PENDING',
+    allocationId: 'alloc1',
+    transactionId: 'tx1',
+    intentId: null,
+    refundedAmount: null,
+  };
+  let reqRow: any = null;
+  const events = new Map<string, any>();
+
+  const db: any = {
+    employee: {
+      findUnique: async ({ where }: any) =>
+        where.id === 'emp1' ? { phone: '09121112233' } : null,
+    },
+    gdsWebhookEvent: {
+      findUnique: async ({ where }: any) => {
+        const k = where.action_reservationId_changeId;
+        return events.get(`${k.action}:${k.reservationId}:${k.changeId}`) ?? null;
+      },
+      create: async ({ data }: any) => {
+        const key = `${data.action}:${data.reservationId}:${data.changeId}`;
+        const row = { id: key, ...data };
+        events.set(key, row);
+        return row;
+      },
+      upsert: async ({ where, create }: any) => {
+        const k = where.action_reservationId_changeId;
+        const key = `${k.action}:${k.reservationId}:${k.changeId}`;
+        const existing = events.get(key) ?? { id: key, ...create };
+        events.set(key, existing);
+        return existing;
+      },
+      update: async ({ where, data }: any) => {
+        const e = events.get(where.id);
+        if (e) Object.assign(e, data);
+        return e;
+      },
+    },
+    hotelBooking: {
+      findFirst: async () => ({ ...booking }),
+      findUnique: async () => ({ ...booking }),
+      update: async ({ data }: any) => {
+        Object.assign(booking, data);
+        return { ...booking };
+      },
+      updateMany: async ({ where, data }: any) => {
+        if (where.status?.notIn && where.status.notIn.includes(booking.status)) {
+          return { count: 0 };
+        }
+        if (typeof where.status === 'string' && booking.status !== where.status) {
+          return { count: 0 };
+        }
+        if (where.refundedAmount === null && booking.refundedAmount !== null) {
+          return { count: 0 };
+        }
+        Object.assign(booking, data);
+        return { count: 1 };
+      },
+    },
+    hotelCancelRequest: {
+      create: async ({ data }: any) => {
+        reqRow = {
+          id: 'cr1',
+          status: 'PENDING',
+          createdAt: new Date(),
+          decidedAt: null,
+          note: null,
+          refundAmount: null,
+          ...data,
+        };
+        return { ...reqRow };
+      },
+      findUnique: async () =>
+        reqRow ? { ...reqRow, booking: { ...booking } } : null,
+      updateMany: async ({ where, data }: any) => {
+        if (!reqRow || reqRow.status !== where.status) return { count: 0 };
+        Object.assign(reqRow, data);
+        return { count: 1 };
+      },
+    },
+    walletAllocation: {
+      findUnique: async () => ({ id: 'alloc1', spent: 10_000_000n }),
+      findUniqueOrThrow: async () => ({ id: 'alloc1', spent: 10_000_000n }),
+      update: async () => ({}),
+    },
+    transaction: { create: async () => ({}) },
+    $transaction: async (fn: any) => fn(db),
+  };
+
+  const webhook = new TourismWebhookService(db, {} as any, sms);
+  const cancels = new HotelCancelService(db, webhook, sms);
+
+  // 1) Offline PENDING -> CONFIRMED
+  await webhook.handle({
+    action: 'reserve',
+    detail: {
+      reservationId: 777,
+      changeId: 'c1',
+      report: { reservationId: 777, externalId: 'HY-777' },
+    },
+  });
+  await flushMicrotasks();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /تأیید و قطعی شد/);
+  assert.doesNotMatch(sent[0].text, FORBIDDEN_RE);
+
+  // 2) Duplicate reserve on already CONFIRMED -> no duplicate SMS
+  await webhook.handle({
+    action: 'reserve',
+    detail: {
+      reservationId: 777,
+      changeId: 'c2',
+      report: { reservationId: 777, externalId: 'HY-777' },
+    },
+  });
+  await flushMicrotasks();
+  assert.equal(sent.length, 1);
+
+  // 3) Employee cancel request -> 1 SMS
+  await cancels.request('emp1', 'b1');
+  await flushMicrotasks();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /درخواست کنسلی/);
+
+  // 4) Admin reject cancel request -> 1 SMS
+  await cancels.reject('cr1', 'admin1', 'رد شد');
+  await flushMicrotasks();
+  assert.equal(sent.length, 3);
+  assert.match(sent[2].text, /تأیید نشد/);
+
+  // 5) Provider cancel with full refund -> 1 SMS including refund amount
+  const cancelEvidence = {
+    reservationId: '777',
+    report: { reservationId: 777, externalId: 'HY-777' },
+  };
+  await webhook.applyProviderCancel(
+    { ...booking },
+    { kind: 'refund', refund: 10_000_000n, reason: 'رزرو از سمت هتل لغو شد' },
+    'test',
+    cancelEvidence,
+  );
+  await flushMicrotasks();
+  assert.equal(sent.length, 4);
+  assert.match(sent[3].text, /لغو شد/);
+  assert.match(sent[3].text, /10,000,000 ریال/);
+  assert.doesNotMatch(sent[3].text, FORBIDDEN_RE);
+
+  // 6) Duplicate cancel -> 0 additional SMS
+  await webhook.applyProviderCancel(
+    { ...booking },
+    { kind: 'refund', refund: 10_000_000n, reason: 'رزرو از سمت هتل لغو شد' },
+    'test-dup',
+    cancelEvidence,
+  );
+  await flushMicrotasks();
+  assert.equal(sent.length, 4);
+});
+
+// ─── 4. CardPayout (request, succeeded, credited back) ─────────────────────────
+
+test('CardRefundService sends SMS on request, succeeded, and credited-back without duplicates', async () => {
+  const { sms, sent } = makeCapturingSms();
+  const refundRow: any = {
+    id: 'rf1',
+    employeeId: 'emp1',
+    gatewayPaymentId: 'gp1',
+    gateway: 'toman',
+    amount: 5_000_000n,
+    status: 'SUBMITTING',
+    trackerId: 'trk1',
+    ref: null,
+  };
+  const db: any = {
+    employee: {
+      findUnique: async () => ({ phone: '09129998877' }),
+    },
+    gatewayRefund: {
+      findUnique: async () => ({ ...refundRow }),
+      updateMany: async ({ where, data }: any) => {
+        if (!where.status.in.includes(refundRow.status)) return { count: 0 };
+        Object.assign(refundRow, data);
+        return { count: 1 };
+      },
+    },
+    gatewayPayment: { update: async () => ({}) },
+    walletDefinition: { findFirst: async () => ({ id: 'def-personal' }) },
+    walletAllocation: {
+      findFirst: async () => ({ id: 'alloc-p', cap: 0n, spent: 0n }),
+      update: async () => ({}),
+    },
+    transaction: { create: async () => ({}) },
+    $transaction: async (fn: any) => fn(db),
+  };
+
+  const service = new CardRefundService(db, { get: () => null, all: () => [] } as any, sms);
+
+  // resolveManually -> succeeded
+  await service.resolveManually('rf1', 'succeeded', 'ok', async () => undefined);
+  await flushMicrotasks();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /5,000,000 ریال/);
+  assert.match(sent[0].text, /کارت بانکی شما واریز شد/);
+  assert.doesNotMatch(sent[0].text, FORBIDDEN_RE);
+
+  // reset and test failed -> credited back
+  refundRow.status = 'UNKNOWN';
+  await service.resolveManually('rf1', 'failed', 'bank failed', async () => undefined);
+  await flushMicrotasks();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /کیف پول شخصی شما برگشت/);
+  assert.doesNotMatch(sent[1].text, FORBIDDEN_RE);
+});
+
+// ─── 5. FlightsService (confirmed, rejected+refund) ──────────────────────────
+
+test('FlightsService sends SMS on ticket issued and on rejection refund', async () => {
+  const { sms, sent } = makeCapturingSms();
+  const booking: any = {
+    id: 'fl1',
+    employeeId: 'emp1',
+    status: 'PROCESSING',
+    refunded: false,
+    amount: 20_000_000n,
+    confirmationCode: 'PNR-999',
+    allocationId: 'alloc1',
+    transactionId: 'tx1',
+    intentId: null,
+  };
+  const db: any = {
+    employee: { findUnique: async () => ({ phone: '09123334455' }) },
+    flightBooking: {
+      findUnique: async () => ({ ...booking }),
+      findUniqueOrThrow: async () => ({ ...booking }),
+      updateMany: async ({ where, data }: any) => {
+        const allowed = Array.isArray(where.status?.in)
+          ? where.status.in.includes(booking.status)
+          : where.status === booking.status;
+        if (!allowed) return { count: 0 };
+        if (where.refunded === false && booking.refunded) return { count: 0 };
+        Object.assign(booking, data);
+        return { count: 1 };
+      },
+    },
+    walletAllocation: { update: async () => ({}) },
+    transaction: { create: async () => ({}) },
+    $transaction: async (fn: any) => fn(db),
+  };
+
+  const flights = new FlightsService(db, {} as any, {} as any, {} as any, sms);
+
+  // Confirmed
+  await (flights as any).applyStatus('fl1', {
+    status: 'booked',
+    confirmationCode: 'PNR-999',
+    tickets: [],
+  });
+  await flushMicrotasks();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /بلیت پرواز شما/);
+  assert.match(sent[0].text, /PNR-999/);
+  assert.match(sent[0].text, /20,000,000 ریال/);
+  assert.doesNotMatch(sent[0].text, FORBIDDEN_RE);
+
+  // Duplicate booked -> 0 extra SMS
+  await (flights as any).applyStatus('fl1', {
+    status: 'booked',
+    confirmationCode: 'PNR-999',
+    tickets: [],
+  });
+  await flushMicrotasks();
+  assert.equal(sent.length, 1);
+
+  // Reset to PROCESSING -> rejected + refund
+  booking.status = 'PROCESSING';
+  booking.refunded = false;
+  await (flights as any).applyStatus('fl1', {
+    status: 'rejected',
+    confirmationCode: 'PNR-999',
+  });
+  await flushMicrotasks();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /لغو شد/);
+  assert.match(sent[1].text, /20,000,000 ریال/);
+  assert.doesNotMatch(sent[1].text, FORBIDDEN_RE);
+});

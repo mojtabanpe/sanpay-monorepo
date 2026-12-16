@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   BookingQuote,
@@ -26,6 +27,12 @@ import {
 } from '@sanpay/models';
 import { randomInt } from 'node:crypto';
 import { PaymentIntent } from '../../generated/prisma/client';
+import { SmsService } from '../auth/sms.service';
+import {
+  hotelConfirmedSms,
+  hotelPendingSms,
+  notifyEmployeeSms,
+} from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
 import {
@@ -66,6 +73,7 @@ export class TourismService {
     private readonly providers: HotelProviderRouter,
     private readonly upg: UpgService,
     private readonly travelers: TravelersService,
+    @Optional() private readonly sms?: SmsService,
   ) {}
 
   /** شهرهای هر دو تأمین‌کننده، با اعمال قاعدهٔ «مشهد → اقامت۲۴» */
@@ -439,8 +447,13 @@ export class TourismService {
     });
 
     // HOLD یعنی اتاق فقط نگه داشته شده و تا وقتی نهایی نکنیم رزرو نیست
+    let finalStatus = reserved.status as BookingStatus;
     if (reserved.status === 'HOLD') {
-      await this.finalizeHold(booking.id, providerKey, reserved.reserveRef);
+      finalStatus = await this.finalizeHold(
+        booking.id,
+        providerKey,
+        reserved.reserveRef,
+      );
     }
 
     // ارزان‌تر شد: مابه‌التفاوت همین حالا برمی‌گردد
@@ -458,6 +471,33 @@ export class TourismService {
           data: { amount: BigInt(quote.amount) },
         });
       });
+    }
+
+    const finalAmount = saving > 0n ? BigInt(quote.amount) : booking.amount;
+    if (finalStatus === 'CONFIRMED') {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        booking.employeeId,
+        hotelConfirmedSms({
+          hotelName: booking.hotelName,
+          referenceNo: booking.referenceNo,
+          amount: finalAmount,
+          saving,
+        }),
+      );
+    } else if (finalStatus === 'PENDING') {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        booking.employeeId,
+        hotelPendingSms({
+          hotelName: booking.hotelName,
+          referenceNo: booking.referenceNo,
+          amount: finalAmount,
+          saving,
+        }),
+      );
     }
   }
 

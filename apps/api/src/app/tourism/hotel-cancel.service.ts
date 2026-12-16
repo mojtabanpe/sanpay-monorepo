@@ -3,12 +3,19 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AdminHotelCancelRequest,
   BookingCancelRequestInfo,
   HotelCancelRequestStatus,
 } from '@sanpay/models';
+import { SmsService } from '../auth/sms.service';
+import {
+  hotelCancelRejectedSms,
+  hotelCancelRequestedSms,
+  notifyEmployeeSms,
+} from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { sanitizeEmployeeStatusNote } from './providers/provider-id';
 import { TourismWebhookService } from './tourism-webhook.service';
@@ -63,6 +70,7 @@ export class HotelCancelService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly webhook: TourismWebhookService,
+    @Optional() private readonly sms?: SmsService,
   ) {}
 
   async request(
@@ -71,7 +79,13 @@ export class HotelCancelService {
   ): Promise<BookingCancelRequestInfo> {
     const booking = await this.prisma.hotelBooking.findFirst({
       where: { id: bookingId, employeeId },
-      select: { id: true, status: true, checkin: true },
+      select: {
+        id: true,
+        status: true,
+        checkin: true,
+        hotelName: true,
+        referenceNo: true,
+      },
     });
     if (!booking) throw new NotFoundException('رزرو پیدا نشد');
     if (booking.status !== 'CONFIRMED') {
@@ -92,6 +106,15 @@ export class HotelCancelService {
         data: { bookingId, employeeId },
       });
     });
+    notifyEmployeeSms(
+      this.prisma,
+      this.sms,
+      employeeId,
+      hotelCancelRequestedSms({
+        hotelName: booking.hotelName,
+        referenceNo: booking.referenceNo,
+      }),
+    );
     return toCancelInfo(row) as BookingCancelRequestInfo;
   }
 
@@ -161,7 +184,16 @@ export class HotelCancelService {
   private async pending(id: string) {
     const req = await this.prisma.hotelCancelRequest.findUnique({
       where: { id },
-      include: { booking: { select: { provider: true } } },
+      include: {
+        booking: {
+          select: {
+            provider: true,
+            hotelName: true,
+            referenceNo: true,
+            employeeId: true,
+          },
+        },
+      },
     });
     if (!req) throw new NotFoundException('درخواست پیدا نشد');
     if (req.status !== 'PENDING') {
@@ -228,6 +260,15 @@ export class HotelCancelService {
         throw new ConflictException('این درخواست قبلاً تعیین تکلیف شده');
       }
     });
+    notifyEmployeeSms(
+      this.prisma,
+      this.sms,
+      req.employeeId ?? req.booking.employeeId,
+      hotelCancelRejectedSms({
+        hotelName: req.booking.hotelName ?? '',
+        referenceNo: req.booking.referenceNo ?? '',
+      }),
+    );
     return { id, status: 'REJECTED' as const };
   }
 }

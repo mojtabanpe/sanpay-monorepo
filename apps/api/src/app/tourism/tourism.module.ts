@@ -1,6 +1,7 @@
 import { FlightsController } from './flights/flights.controller';
 import { FlightProvider } from './flights/flight-provider';
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { GdsWebhookGuard } from './gds-webhook.guard';
 import { Eghamat24Provider } from './providers/eghamat24/eghamat24.provider';
@@ -34,7 +35,7 @@ import { HotelCancelService } from './hotel-cancel.service';
 import { HotelCancelAdminController } from './hotel-cancel.controller';
 
 @Module({
-  imports: [UpgModule],
+  imports: [AuthModule, UpgModule],
   controllers: [
     TourismController,
     TourismWebhookController,

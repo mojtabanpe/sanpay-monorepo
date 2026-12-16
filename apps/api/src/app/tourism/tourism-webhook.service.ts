@@ -3,8 +3,15 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { HotelBooking } from '../../generated/prisma/client';
+import { SmsService } from '../auth/sms.service';
+import {
+  hotelCanceledOrRejectedSms,
+  hotelOfflineConfirmedSms,
+  notifyEmployeeSms,
+} from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
 import { Tx } from '../upg/upg.types';
@@ -58,6 +65,7 @@ export class TourismWebhookService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly upg: UpgService,
+    @Optional() private readonly sms?: SmsService,
   ) {}
 
   async handle(payload: GdsWebhookEventPayload): Promise<WebhookResult> {
@@ -191,7 +199,7 @@ export class TourismWebhookService {
           );
           return;
         }
-        await this.prisma.hotelBooking.updateMany({
+        const updated = await this.prisma.hotelBooking.updateMany({
           where: {
             id: booking.id,
             // درخواست کنسلیِ باز کارمند با یک تأیید تکراری پاک نمی‌شود
@@ -203,6 +211,17 @@ export class TourismWebhookService {
             statusNote: null,
           },
         });
+        if (updated.count === 1 && booking.status !== 'CONFIRMED') {
+          notifyEmployeeSms(
+            this.prisma,
+            this.sms,
+            booking.employeeId,
+            hotelOfflineConfirmedSms({
+              hotelName: booking.hotelName,
+              referenceNo: booking.referenceNo,
+            }),
+          );
+        }
         return;
       }
 
@@ -380,7 +399,23 @@ export class TourismWebhookService {
           throw new BadRequestException('درخواست کنسلی قبلاً تعیین تکلیف شده');
         }
       }
-      return true;
+      return { applied: true as const, refunded };
+    }).then((res) => {
+      if (typeof res === 'boolean') return res;
+      if (res.applied) {
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          booking.employeeId,
+          hotelCanceledOrRejectedSms({
+            hotelName: booking.hotelName,
+            referenceNo: booking.referenceNo,
+            status,
+            refunded: res.refunded,
+          }),
+        );
+      }
+      return res.applied;
     });
   }
 
@@ -438,7 +473,25 @@ export class TourismWebhookService {
         },
       });
       await afterRefund(tx, refunded);
-      return refunded;
+      return {
+        refunded,
+        employeeId: booking.employeeId,
+        hotelName: booking.hotelName,
+        referenceNo: booking.referenceNo,
+      };
+    }).then((res) => {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        res.employeeId,
+        hotelCanceledOrRejectedSms({
+          hotelName: res.hotelName,
+          referenceNo: res.referenceNo,
+          status: 'CANCELED',
+          refunded: res.refunded,
+        }),
+      );
+      return res.refunded;
     });
   }
 

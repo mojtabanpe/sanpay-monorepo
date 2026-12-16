@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
@@ -24,6 +25,12 @@ import {
   PaymentIntentStatus,
   Prisma,
 } from '../../generated/prisma/client';
+import { SmsService } from '../auth/sms.service';
+import {
+  lateGatewayWalletCreditSms,
+  notifyEmployeeSms,
+  walletRefundSms,
+} from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { GatewayRegistry } from './gateways/gateway.registry';
 import {
@@ -90,6 +97,7 @@ export class UpgService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateways: GatewayRegistry,
+    @Optional() private readonly sms?: SmsService,
   ) {}
 
   register(fulfiller: UpgFulfiller): void {
@@ -577,6 +585,12 @@ export class UpgService {
       this.logger.warn(
         `پرداخت ${payment.id} بعد از بسته‌شدن intent تأیید شد — مبلغ در کیف پول شخصی ماند`,
       );
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        payment.employeeId,
+        lateGatewayWalletCreditSms({ amount: payment.amount }),
+      );
     }
   }
 
@@ -1028,11 +1042,19 @@ export class UpgService {
         error instanceof Error ? error.stack : String(error),
       );
       const reason = userMessage(error, 'خرید نهایی نشد؛ مبلغ برگشت داده شد');
-      await this.refund(intent.id, 'all', reason);
+      const refunded = await this.refund(intent.id, 'all', reason);
       await this.prisma.paymentIntent.update({
         where: { id: intent.id },
         data: { status: 'FAILED', failureReason: reason },
       });
+      if (refunded > 0n) {
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          intent.employeeId,
+          walletRefundSms({ purpose: intent.purpose, amount: refunded }),
+        );
+      }
     }
   }
 

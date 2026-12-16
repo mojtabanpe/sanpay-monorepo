@@ -14,7 +14,11 @@ interface SmsIrResponse {
   data?: unknown;
 }
 
+import { sanitizeSmsText } from './status-sms';
+
 const SMS_IR_VERIFY_URL = 'https://api.sms.ir/v1/send/verify';
+const SMS_IR_BULK_URL = 'https://api.sms.ir/v1/send/bulk';
+const DEFAULT_SMS_IR_LINE_NUMBER = 1000910100;
 const SMS_IR_OK_STATUS = 1;
 /** نام پارامتر تعریف‌شده در قالبِ (template) پنل sms.ir */
 const OTP_PARAMETER_NAME = 'CODE';
@@ -154,6 +158,86 @@ export class SmsService {
         { name: 'BALANCE', value: `${toRial(line.remainingAfter)} ریال` },
       ]);
     }
+  }
+
+  /**
+   * ارسال پیامک اطلاع‌رسانی بدون پترن (متن آزاد) به‌صورت غیرمسدودکننده.
+   * خطای sms.ir فقط لاگ می‌شود و هرگز عملیات اصلی را شکست نمی‌دهد.
+   */
+  notifyPlainText(phone: string, messageText: string): void {
+    const clean = sanitizeSmsText(messageText);
+    if (!phone?.trim() || !clean) return;
+    this.sendPlainText(phone.trim(), clean).catch(() => undefined);
+  }
+
+  /**
+   * ارسال پیامک متن آزاد از طریق sms.ir v1/send/bulk با شماره خط پیش‌فرض 1000910100.
+   */
+  async sendPlainText(phone: string, messageText: string): Promise<void> {
+    const clean = sanitizeSmsText(messageText);
+    const mobile = phone?.trim();
+    if (!mobile || !clean) return;
+
+    const lineNumber = this.bulkLineNumber();
+    if (process.env.SMS_MODE === 'console') {
+      this.logger.warn(
+        `[development only] SMS bulk(${lineNumber}) to ${mobile}: ${clean}`,
+      );
+      return;
+    }
+
+    const apiKey = process.env.SMSIR_API_KEY;
+    if (!apiKey) {
+      this.logger.warn(
+        'SMSIR_API_KEY تنظیم نشده؛ پیامک اطلاع‌رسانی ارسال نشد',
+      );
+      throw new ServiceUnavailableException('سرویس پیامک پیکربندی نشده است');
+    }
+
+    try {
+      const response = await fetch(SMS_IR_BULK_URL, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-API-KEY': apiKey,
+        },
+        body: JSON.stringify({
+          lineNumber,
+          messageText: clean,
+          mobiles: [mobile],
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      const payload = (await response.json()) as SmsIrResponse;
+      if (!response.ok || payload.status !== SMS_IR_OK_STATUS) {
+        throw new Error(
+          `sms.ir bulk returned HTTP ${response.status} / status ${payload.status}: ${
+            payload.message ?? 'unknown error'
+          }`,
+        );
+      }
+      this.logger.log(
+        `sms.ir accepted bulk SMS on line ${lineNumber}; delivery to the handset is not confirmed`,
+      );
+    } catch (error) {
+      this.logger.error(
+        'sms.ir bulk SMS failed',
+        error instanceof Error ? error.stack : undefined,
+      );
+      throw new ServiceUnavailableException(
+        'ارسال پیامک انجام نشد؛ دوباره تلاش کنید',
+      );
+    }
+  }
+
+  private bulkLineNumber(): number {
+    const raw = process.env.SMSIR_LINE_NUMBER?.trim();
+    const parsed = raw ? Number(raw) : DEFAULT_SMS_IR_LINE_NUMBER;
+    return Number.isSafeInteger(parsed) && parsed > 0
+      ? parsed
+      : DEFAULT_SMS_IR_LINE_NUMBER;
   }
 
   /** ارسال بدون انتظار: پیامکِ اطلاع‌رسانی نباید درخواست اصلی را fail کند */

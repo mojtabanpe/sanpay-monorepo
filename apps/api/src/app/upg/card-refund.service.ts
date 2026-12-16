@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { CardRefundPreview, CardRefundSummary } from '@sanpay/models';
@@ -14,6 +15,13 @@ import {
   GatewayRefundStatus,
   Prisma,
 } from '../../generated/prisma/client';
+import { SmsService } from '../auth/sms.service';
+import {
+  cardPayoutCreditedBackSms,
+  cardPayoutRequestedSms,
+  cardPayoutSucceededSms,
+  notifyEmployeeSms,
+} from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { GatewayRegistry } from './gateways/gateway.registry';
 import {
@@ -84,6 +92,7 @@ export class CardRefundService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateways: GatewayRegistry,
+    @Optional() private readonly sms?: SmsService,
   ) {}
 
   async summary(employeeId: string): Promise<CardRefundSummary> {
@@ -238,6 +247,19 @@ export class CardRefundService {
       return parts;
     });
 
+    const totalRequested = created.reduce(
+      (sum, part) => sum + part.refund.amount,
+      0n,
+    );
+    if (totalRequested > 0n) {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        employeeId,
+        cardPayoutRequestedSms({ amount: totalRequested }),
+      );
+    }
+
     for (const { payment, refund } of created) {
       await this.submit(refund, payment).catch((error) =>
         this.logger.error(
@@ -390,8 +412,8 @@ export class CardRefundService {
     });
     const raw = json(result.raw);
     switch (result.state) {
-      case 'succeeded':
-        await this.prisma.gatewayRefund.updateMany({
+      case 'succeeded': {
+        const updated = await this.prisma.gatewayRefund.updateMany({
           where: { id: refund.id, status: { in: OPEN } },
           data: {
             status: 'SUCCEEDED',
@@ -401,7 +423,16 @@ export class CardRefundService {
             completedAt: new Date(),
           },
         });
+        if (updated.count === 1) {
+          notifyEmployeeSms(
+            this.prisma,
+            this.sms,
+            refund.employeeId,
+            cardPayoutSucceededSms({ amount: refund.amount }),
+          );
+        }
         return;
+      }
       case 'pending':
         await this.prisma.gatewayRefund.updateMany({
           where: { id: refund.id, status: { in: OPEN } },
@@ -413,15 +444,24 @@ export class CardRefundService {
         });
         return;
       case 'failed':
-      case 'denied':
-        await this.creditBack(
+      case 'denied': {
+        const done = await this.creditBack(
           refund,
           result.state === 'denied' ? 'DENIED' : 'FAILED',
           result.error ?? 'بازگشت به کارت انجام نشد',
           result.ref ?? refund.ref,
           raw,
         );
+        if (done) {
+          notifyEmployeeSms(
+            this.prisma,
+            this.sms,
+            refund.employeeId,
+            cardPayoutCreditedBackSms({ amount: refund.amount }),
+          );
+        }
         return;
+      }
       // unreachable / missing: وضعیت عوض نمی‌شود، استعلام بعدی
       default:
         if (result.error) {
@@ -544,6 +584,14 @@ export class CardRefundService {
       trackerId: refund.trackerId,
       status: outcome,
     });
+    notifyEmployeeSms(
+      this.prisma,
+      this.sms,
+      refund.employeeId,
+      outcome === 'succeeded'
+        ? cardPayoutSucceededSms({ amount: refund.amount })
+        : cardPayoutCreditedBackSms({ amount: refund.amount }),
+    );
   }
 
   /** وضعیت فعلی یک بازگشت نزد درگاه (با tracker) — چیزی را تغییر نمی‌دهد */
