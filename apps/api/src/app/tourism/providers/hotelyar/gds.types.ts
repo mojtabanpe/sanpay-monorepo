@@ -222,8 +222,14 @@ export interface GdsReserveReport {
   externalId?: string;
   hotelId?: number | string;
   hotelName?: string;
-  /** وضعیت رزرو در هتل‌یار — رشته یا عدد می‌آید */
+  /** وضعیت رزرو در هتل‌یار — رشته یا عدد می‌آید (`-1` رد، `0` در انتظار، `1` تأییدشده) */
   status?: string | number;
+  /**
+   * تعداد کل شب‌های فعال رزرو در گزارش هتل‌یار.
+   * در رزرو تأییدشده (`status: 1`) که کامل کنسل شده مقدار صراحتاً `0` / `"0"` می‌شود؛
+   * در رزرو در انتظار (`status: 0`) ممکن است رشتهٔ خالی `""` برگردد.
+   */
+  totalNights?: number | string;
   currentReserve?: {
     detail?: { price?: GdsReportPrice };
   };

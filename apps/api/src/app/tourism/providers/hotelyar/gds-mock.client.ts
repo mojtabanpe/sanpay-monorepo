@@ -165,7 +165,8 @@ export class GdsMockClient extends GdsClient {
       externalId: request.externalId,
       hotelId: request.hotelId,
       hotelName: hotel.description,
-      status: offline ? 'Pending' : 'Booked',
+      status: offline ? 0 : 1,
+      totalNights: offline ? '' : request.night,
       changesLog: [],
     });
 
@@ -212,10 +213,11 @@ export class GdsMockClient extends GdsClient {
     if (!scenario) {
       return stored;
     }
-    // سناریوی تست لغو روی ماک (staging/QA): همهٔ گزارش‌ها «لغوشده» برمی‌گردند
+    // سناریوی تست لغو روی ماک (staging/QA): مطابق ساختار واقعی هتل‌یار (status: 1 + totalNights: 0 + changesLog)
     return {
       ...(stored ?? { reservationId: id }),
-      status: 'Canceled',
+      status: 1,
+      totalNights: 0,
       changesLog: [
         {
           changeId: `mock-${process.env.GDS_MOCK_CANCEL}`,

@@ -4,7 +4,10 @@ import { test } from 'node:test';
 import { ConflictException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { GdsReserveReport } from '../src/app/tourism/providers/hotelyar/gds.types';
-import { mockCancelScenario } from '../src/app/tourism/providers/hotelyar/gds-mock.client';
+import {
+  GdsMockClient,
+  mockCancelScenario,
+} from '../src/app/tourism/providers/hotelyar/gds-mock.client';
 import { TourismWebhookService } from '../src/app/tourism/tourism-webhook.service';
 import { HotelyarStatusSync } from '../src/app/tourism/hotelyar-status-sync.service';
 import { HotelyarRecoveryService } from '../src/app/tourism/hotelyar-recovery.controller';
@@ -455,6 +458,33 @@ test('preview & execute: Hotelyar status -1 (rejected booking) with empty change
   }
 });
 
+test('preview & execute: Hotelyar status 1 + totalNights 0 with changesLog refunds exact amount', async () => {
+  for (const [status, totalNights] of [
+    [1, 0],
+    ['1', '0'],
+  ] as const) {
+    const { db, service } = setup(
+      cancelReport(
+        { totalReturnToCustomer: 700, totalCustomerPenalty: 300 },
+        { status, totalNights },
+      ),
+      { status: 'CONFIRMED' },
+    );
+    const p = await service.preview('REF1');
+    assert.equal(p.allowed, true, p.blockReason ?? '');
+    assert.equal(p.mode, 'cancel');
+    assert.equal(p.provider.status, '1');
+    assert.equal(p.provider.decision, 'refund');
+    assert.equal(p.provider.refund, '700');
+    assert.equal(p.totals.planned, '700');
+
+    const result = await service.execute('REF1', p.fingerprint, ADMIN);
+    assert.equal(result.outcome, 'applied');
+    assert.equal(result.refunded, '700');
+    assert.deepEqual(refunds(db), [['personal', 400n], ['welfare', 300n]]);
+  }
+});
+
 // ─── اجرا ───────────────────────────────────────────────────────────────────
 
 test('execute: refunds exactly the previewed split once and records the action', async () => {
@@ -610,8 +640,11 @@ test('blocked: uncertain, mismatched, errored or inconsistent cases never credit
     ['penalty only', cancelReport({ totalCustomerPenalty: 200 }), {}, /قطعی نیست/, () => undefined],
     ['partial cancel', { ...cancelReport({ totalReturnToCustomer: 500 }), changesLog: [{ changeId: 1, detail: { price: { totalReturnToCustomer: 500 }, changes: [{ operation: 1 }, { operation: 2 }] } }] }, {}, /قطعی نیست/, () => undefined],
     ['not canceled', { reservationId: 777, externalId: 'REF1', status: 'Booked' }, {}, /اعلام نکرده/, () => undefined],
-    ['pending status 0', { reservationId: 777, externalId: 'REF1', status: 0, changesLog: [] }, { status: 'PENDING' }, /اعلام نکرده/, () => undefined],
-    ['confirmed status 1', { reservationId: 777, externalId: 'REF1', status: 1, changesLog: [] }, {}, /اعلام نکرده/, () => undefined],
+    ['pending status 0', { reservationId: 777, externalId: 'REF1', status: 0, totalNights: '', changesLog: [] }, { status: 'PENDING' }, /اعلام نکرده/, () => undefined],
+    ['confirmed status 1 empty nights', { reservationId: 777, externalId: 'REF1', status: 1, totalNights: '', changesLog: [] }, {}, /اعلام نکرده/, () => undefined],
+    ['confirmed status 1', { reservationId: 777, externalId: 'REF1', status: 1, totalNights: 2, changesLog: [] }, {}, /اعلام نکرده/, () => undefined],
+    ['confirmed full cancel without amount', { reservationId: 777, externalId: 'REF1', status: 1, totalNights: 0, changesLog: [] }, {}, /قطعی نیست/, () => undefined],
+    ['confirmed partial cancel (totalNights > 0)', cancelReport({ totalReturnToCustomer: 500 }, { status: 1, totalNights: 2 }), {}, /قطعی نیست/, () => undefined],
     ['not found', null, {}, /برنگرداند/, () => undefined],
     ['identity mismatch', cancelReport({ totalReturnToCustomer: 700 }, { reservationId: 778 }), {}, /مغایرت/, () => undefined],
     ['externalId mismatch', cancelReport({ totalReturnToCustomer: 700 }, { externalId: 'OTHER' }), {}, /مغایرت/, () => undefined],
@@ -694,13 +727,26 @@ test('server access: preview is read-only for viewers; execute needs upg-review:
 
 // ─── سناریوی ماک staging ────────────────────────────────────────────────────
 
-test('GDS_MOCK_CANCEL scenarios', () => {
+test('GDS_MOCK_CANCEL scenarios', async () => {
   assert.deepEqual(mockCancelScenario('full'), { totalCustomerPenalty: 0 });
   assert.deepEqual(mockCancelScenario('review'), {});
   assert.deepEqual(mockCancelScenario('return:7000000'), { totalReturnToCustomer: 7000000 });
   assert.equal(mockCancelScenario(''), null);
   assert.equal(mockCancelScenario('nonsense'), null);
   assert.equal(mockCancelScenario(undefined), null);
+
+  const prev = process.env.GDS_MOCK_CANCEL;
+  process.env.GDS_MOCK_CANCEL = 'full';
+  try {
+    const client = new GdsMockClient();
+    const rep = await client.report('777');
+    assert.equal(rep?.status, 1);
+    assert.equal(rep?.totalNights, 0);
+    assert.equal(rep?.changesLog?.[0]?.detail?.changes?.[0]?.operation, 1);
+  } finally {
+    if (prev === undefined) delete process.env.GDS_MOCK_CANCEL;
+    else process.env.GDS_MOCK_CANCEL = prev;
+  }
 });
 
 function activeCancelRequest(db: ReturnType<typeof createDb>, override: Row = {}) {
