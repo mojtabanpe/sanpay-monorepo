@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Delete,
   Controller,
@@ -21,6 +22,7 @@ import {
   AvatarService,
   type UploadedImage,
 } from '../avatars/avatar.service';
+import { SmsService } from '../auth/sms.service';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCompaniesService } from './admin-companies.service';
 import { AdminEmployeesService } from './admin-employees.service';
@@ -36,6 +38,7 @@ import {
   BookingQueryDto,
   BulkAllocateDto,
   ChangeAdminPasswordDto,
+  TestSmsDto,
   CreateAdminDto,
   CreateAllocationDto,
   CreateCompanyDto,
@@ -88,6 +91,24 @@ export class AdminAuthController {
       dto.currentPassword,
       dto.newPassword,
     );
+  }
+}
+
+/** تنظیمات و ابزارهای آزمایشی پنل مدیریت */
+@Controller('admin/settings')
+@UseGuards(AdminJwtGuard)
+@Roles(...WRITE_ROLES)
+export class AdminSettingsController {
+  constructor(private readonly sms: SmsService) {}
+
+  @Post('test-sms')
+  @HttpCode(HttpStatus.OK)
+  testSms(@Body() dto: TestSmsDto) {
+    const phone = dto?.phone?.trim() ?? '';
+    if (!/^09\d{9}$/.test(phone)) {
+      throw new BadRequestException('شماره موبایل باید ۱۱ رقم و با 09 شروع شود');
+    }
+    return this.sms.sendTestPlainText(phone);
   }
 }
 

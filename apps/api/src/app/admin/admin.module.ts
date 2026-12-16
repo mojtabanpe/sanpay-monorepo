@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { AvatarsModule } from '../avatars/avatars.module';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCompaniesService } from './admin-companies.service';
@@ -14,6 +15,7 @@ import {
   AdminCompaniesController,
   AdminEmployeesController,
   AdminReportsController,
+  AdminSettingsController,
   AdminStoresController,
   AdminUsersController,
   AdminWalletsController,
@@ -24,9 +26,10 @@ import {
  * پس اینجا فقط سرویس‌ها و کنترلرها می‌آیند.
  */
 @Module({
-  imports: [AvatarsModule],
+  imports: [AuthModule, AvatarsModule],
   controllers: [
     AdminAuthController,
+    AdminSettingsController,
     AdminUsersController,
     AdminCompaniesController,
     AdminEmployeesController,

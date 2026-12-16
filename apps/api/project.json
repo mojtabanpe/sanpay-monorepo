@@ -296,6 +296,15 @@
           "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
         }
       }
+    },
+    "test-admin-test-sms": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/admin-test-sms.test.ts",
+        "env": {
+          "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
+        }
+      }
     }
   },
   "tags": ["type:app", "scope:api"]

@@ -47,6 +47,16 @@ import {
 } from '@sanpay/models';
 import { firstValueFrom } from 'rxjs';
 
+export interface AdminTestSmsResult {
+  ok: boolean;
+  mode: 'console' | 'smsir';
+  lineNumber: number;
+  message: string;
+  providerStatus?: number | null;
+  providerMessage?: string | null;
+  httpStatus?: number | null;
+}
+
 /** پارامترهای فهرست — کلیدهای خالی حذف می‌شوند */
 export type Query = Record<string, string | number | undefined | null>;
 
@@ -533,6 +543,13 @@ export class AdminApiService {
         password,
       },
     );
+  }
+
+  /** ارسال پیامک آزمایشی بدون پترن از روی سرور برای بررسی خط و اتصال sms.ir */
+  sendTestSms(phone: string) {
+    return this.post<AdminTestSmsResult>('/api/admin/settings/test-sms', {
+      phone,
+    });
   }
 
   // ─── پایه ─────────────────────────────────────────────────────────────

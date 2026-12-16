@@ -67,5 +67,65 @@
         </button>
       </div>
     </div>
+
+    @if (canTestSms()) {
+      <div hlmCard class="lg:col-span-2">
+        <div hlmCardHeader>
+          <h2 hlmCardTitle>تست ارسال پیامک اطلاع‌رسانی</h2>
+          <p hlmCardDescription>
+            ارسال یک پیامک آزمایشی بدون پترن از روی سرور برای بررسی خط و اتصال پنل پیامک.
+          </p>
+        </div>
+        <div class="flex flex-col gap-4" hlmCardContent>
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <hlm-field class="flex-1 sm:max-w-xs">
+              <label hlmFieldLabel for="test-sms-phone">شماره موبایل گیرنده</label>
+              <input
+                id="test-sms-phone"
+                hlmInput
+                class="w-full"
+                type="tel"
+                dir="ltr"
+                placeholder="09123456789"
+                [value]="testPhone()"
+                (input)="testPhone.set($any($event.target).value)"
+              />
+            </hlm-field>
+            <button
+              hlmBtn
+              class="w-fit"
+              [disabled]="sendingSms()"
+              (click)="sendTestSms()"
+            >
+              {{ sendingSms() ? 'در حال ارسال...' : 'ارسال پیامک تستی' }}
+            </button>
+          </div>
+
+          @if (smsError()) {
+            <div hlmAlert variant="destructive">
+              <p hlmAlertDescription>{{ smsError() }}</p>
+            </div>
+          }
+
+          @if (smsResult(); as res) {
+            <div hlmAlert [variant]="res.ok ? 'default' : 'destructive'">
+              <div hlmAlertDescription class="flex flex-col gap-1 text-sm">
+                <p class="font-medium">{{ res.message }}</p>
+                <div class="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  <span>حالت: <strong dir="ltr">{{ res.mode }}</strong></span>
+                  <span>خط ارسال: <strong dir="ltr">{{ res.lineNumber }}</strong></span>
+                  @if (res.providerStatus !== undefined && res.providerStatus !== null) {
+                    <span>کد پنل پیامک: <strong dir="ltr">{{ res.providerStatus }}</strong></span>
+                  }
+                  @if (res.providerMessage) {
+                    <span>پیام پنل پیامک: <strong>{{ res.providerMessage }}</strong></span>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    }
   </section>
 </div>

@@ -14,6 +14,16 @@ interface SmsIrResponse {
   data?: unknown;
 }
 
+export interface TestPlainTextSmsResult {
+  ok: boolean;
+  mode: 'console' | 'smsir';
+  lineNumber: number;
+  message: string;
+  providerStatus?: number | null;
+  providerMessage?: string | null;
+  httpStatus?: number | null;
+}
+
 import { sanitizeSmsText } from './status-sms';
 
 const SMS_IR_VERIFY_URL = 'https://api.sms.ir/v1/send/verify';
@@ -229,6 +239,126 @@ export class SmsService {
       throw new ServiceUnavailableException(
         'ارسال پیامک انجام نشد؛ دوباره تلاش کنید',
       );
+    }
+  }
+
+  /**
+   * ارسال پیامک آزمایشی بدون پترن توسط ادمین برای بررسی اتصال و خط ارسال sms.ir.
+   * هیچ‌گاه کلید API را در پاسخ یا خطا برنمی‌گرداند.
+   */
+  async sendTestPlainText(phone: string): Promise<TestPlainTextSmsResult> {
+    const mobile = phone?.trim();
+    const lineNumber = this.bulkLineNumber();
+    const clean = sanitizeSmsText(
+      'صنعت‌پی: پیامک آزمایشی سامانه اطلاع‌رسانی با موفقیت ارسال شد.',
+    );
+
+    if (process.env.SMS_MODE === 'console') {
+      this.logger.warn(
+        `[development only] SMS test bulk(${lineNumber}) to ${mobile}: ${clean}`,
+      );
+      return {
+        ok: true,
+        mode: 'console',
+        lineNumber,
+        message: 'در حالت آزمایشی فقط در لاگ ثبت شد',
+      };
+    }
+
+    const apiKey = process.env.SMSIR_API_KEY?.trim();
+    if (!apiKey) {
+      this.logger.warn('SMSIR_API_KEY تنظیم نشده؛ پیامک آزمایشی ارسال نشد');
+      return {
+        ok: false,
+        mode: 'smsir',
+        lineNumber,
+        message: 'کلید سرویس پیامک روی سرور تنظیم نشده است',
+        providerStatus: null,
+        providerMessage: 'SMSIR_API_KEY is not configured',
+        httpStatus: null,
+      };
+    }
+
+    const redact = (value: string): string =>
+      apiKey ? value.split(apiKey).join('[redacted]') : value;
+
+    try {
+      const response = await fetch(SMS_IR_BULK_URL, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-API-KEY': apiKey,
+        },
+        body: JSON.stringify({
+          lineNumber,
+          messageText: clean,
+          mobiles: [mobile],
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      const rawText = await response.text();
+      let payload: SmsIrResponse = {};
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText) as SmsIrResponse;
+        } catch {
+          payload = { message: redact(rawText.slice(0, 200)) };
+        }
+      }
+
+      const providerStatus =
+        typeof payload.status === 'number' ? payload.status : null;
+      const providerMessage =
+        typeof payload.message === 'string' && payload.message.trim()
+          ? redact(payload.message.trim())
+          : `HTTP ${response.status}`;
+
+      if (response.ok && payload.status === SMS_IR_OK_STATUS) {
+        this.logger.log(
+          `sms.ir accepted test bulk SMS on line ${lineNumber} (status=${providerStatus})`,
+        );
+        return {
+          ok: true,
+          mode: 'smsir',
+          lineNumber,
+          message: 'پیامک آزمایشی با موفقیت به سرویس پیامک تحویل داده شد',
+          providerStatus,
+          providerMessage,
+          httpStatus: response.status,
+        };
+      }
+
+      this.logger.warn(
+        `sms.ir test bulk SMS rejected: HTTP ${response.status} / status ${providerStatus}: ${providerMessage}`,
+      );
+      return {
+        ok: false,
+        mode: 'smsir',
+        lineNumber,
+        message: `خطای سرویس پیامک: ${providerMessage}`,
+        providerStatus,
+        providerMessage,
+        httpStatus: response.status,
+      };
+    } catch (error) {
+      const reason = redact(
+        error instanceof Error ? error.message : 'خطای ناشناخته در اتصال',
+      );
+      this.logger.error(
+        'sms.ir test bulk SMS failed',
+        error instanceof Error ? error.stack : undefined,
+      );
+      return {
+        ok: false,
+        mode: 'smsir',
+        lineNumber,
+        message: 'ارتباط با سرویس پیامک برقرار نشد',
+        providerStatus: null,
+        providerMessage: reason,
+        httpStatus: null,
+      };
     }
   }
 

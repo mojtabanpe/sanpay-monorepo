@@ -55,6 +55,14 @@ export class ChangeAdminPasswordDto {
   newPassword!: string;
 }
 
+export class TestSmsDto {
+  @IsString()
+  @Matches(/^09\d{9}$/, {
+    message: 'شماره موبایل باید ۱۱ رقم و با 09 شروع شود',
+  })
+  phone!: string;
+}
+
 export class CreateAdminDto {
   @IsString()
   @Matches(/^[a-zA-Z0-9._-]{3,32}$/, {
