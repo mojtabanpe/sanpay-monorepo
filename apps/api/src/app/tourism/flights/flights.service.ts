@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import {
@@ -17,6 +18,14 @@ import {
   FlightTicket,
   UpgIntentCreated,
 } from '@sanpay/models';
+import { SmsService } from '../../auth/sms.service';
+import {
+  flightConfirmedSms,
+  flightPriceDiffRefundSms,
+  flightRejectedRefundSms,
+  flightReviewSms,
+  notifyEmployeeSms,
+} from '../../auth/status-sms';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentIntent, Prisma } from '../../../generated/prisma/client';
 import { UpgService } from '../../upg/upg.service';
@@ -125,6 +134,7 @@ export class FlightsService {
     private readonly provider: FlightProvider,
     private readonly upg: UpgService,
     private readonly travelers: TravelersService,
+    @Optional() private readonly sms?: SmsService,
   ) {}
   airports() {
     return this.provider.airports();
@@ -383,10 +393,18 @@ export class FlightsService {
         );
       }
       // A timeout is NOT proof of failure. Preserve funds and the durable record for inquiry.
-      await this.prisma.flightBooking.updateMany({
+      const moved = await this.prisma.flightBooking.updateMany({
         where: { id: booking.id, status: 'PROCESSING' },
         data: { status: 'REVIEW' },
       });
+      if (moved.count === 1) {
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          booking.employeeId,
+          flightReviewSms({ referenceNo: booking.confirmationCode || booking.id }),
+        );
+      }
       this.logger.warn(`Flight reservation requires inquiry: ${booking.id}`);
     }
   }
@@ -419,12 +437,12 @@ export class FlightsService {
     await this.applyStatus(id, booked);
   }
   private async adjustAmount(id: string, finalAmount: number): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const adjusted = await this.prisma.$transaction(async (tx) => {
       const booking = await tx.flightBooking.findUniqueOrThrow({
         where: { id },
       });
       const amount = BigInt(finalAmount);
-      if (amount >= booking.amount) return;
+      if (amount >= booking.amount) return null;
       const difference = booking.amount - amount;
       const claimed = await tx.flightBooking.updateMany({
         where: {
@@ -435,21 +453,37 @@ export class FlightsService {
         },
         data: { amount },
       });
-      if (claimed.count !== 1) return;
+      if (claimed.count !== 1) return null;
       await this.giveBack(
         tx,
         booking,
         difference,
         `بازگشت مابه‌التفاوت قیمت پرواز — ${id}`,
       );
+      return {
+        employeeId: booking.employeeId,
+        referenceNo: booking.confirmationCode || booking.id,
+        difference,
+      };
     });
+    if (adjusted) {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        adjusted.employeeId,
+        flightPriceDiffRefundSms({
+          referenceNo: adjusted.referenceNo,
+          amount: adjusted.difference,
+        }),
+      );
+    }
   }
   private async applyStatus(
     id: string,
     result: ProviderReservation,
   ): Promise<void> {
     if (result.status === 'booked') {
-      await this.prisma.flightBooking.updateMany({
+      const updated = await this.prisma.flightBooking.updateMany({
         where: {
           id,
           status: { in: ['PROCESSING', 'REVIEW'] },
@@ -460,18 +494,52 @@ export class FlightsService {
           tickets: result.tickets as unknown as Prisma.InputJsonValue,
         },
       });
+      if (updated.count === 1) {
+        const b = await this.prisma.flightBooking.findUnique({ where: { id } });
+        if (b) {
+          notifyEmployeeSms(
+            this.prisma,
+            this.sms,
+            b.employeeId,
+            flightConfirmedSms({
+              referenceNo:
+                result.confirmationCode || b.confirmationCode || b.id,
+              amount: b.amount,
+            }),
+          );
+        }
+      }
     } else if (result.status === 'rejected') {
-      await this.refund(id, 'رزرو پرواز از سوی تأمین‌کننده رد شد');
+      await this.refund(id, 'رزرو پرواز رد شد');
     } else {
       // The collection documents booked/booking/rejected. Preserve unfamiliar states for review.
-      await this.prisma.flightBooking.updateMany({
-        where: { id, status: { in: ['PROCESSING', 'REVIEW'] } },
-        data: { status: result.status === 'booking' ? 'PROCESSING' : 'REVIEW' },
+      const nextStatus = result.status === 'booking' ? 'PROCESSING' : 'REVIEW';
+      const updated = await this.prisma.flightBooking.updateMany({
+        where: {
+          id,
+          status:
+            nextStatus === 'REVIEW' ? 'PROCESSING' : { in: ['PROCESSING', 'REVIEW'] },
+        },
+        data: { status: nextStatus },
       });
+      if (nextStatus === 'REVIEW' && updated.count === 1) {
+        const b = await this.prisma.flightBooking.findUnique({ where: { id } });
+        if (b) {
+          notifyEmployeeSms(
+            this.prisma,
+            this.sms,
+            b.employeeId,
+            flightReviewSms({
+              referenceNo:
+                result.confirmationCode || b.confirmationCode || b.id,
+            }),
+          );
+        }
+      }
     }
   }
   private async refund(id: string, note: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const refundedBooking = await this.prisma.$transaction(async (tx) => {
       const b = await tx.flightBooking.findUniqueOrThrow({ where: { id } });
       const claimed = await tx.flightBooking.updateMany({
         where: {
@@ -481,9 +549,21 @@ export class FlightsService {
         },
         data: { refunded: true, status: 'REJECTED' },
       });
-      if (claimed.count !== 1) return;
+      if (claimed.count !== 1) return null;
       await this.giveBack(tx, b, b.amount, `${note} — ${id}`);
+      return b;
     });
+    if (refundedBooking) {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        refundedBooking.employeeId,
+        flightRejectedRefundSms({
+          referenceNo: refundedBooking.confirmationCode || refundedBooking.id,
+          amount: refundedBooking.amount,
+        }),
+      );
+    }
   }
 
   /**
