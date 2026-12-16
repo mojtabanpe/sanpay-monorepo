@@ -442,7 +442,7 @@ test('preview & execute: Hotelyar status -1 (rejected booking) with empty change
     assert.equal(p.provider.decision, 'refund');
     assert.equal(p.provider.refund, '1000');
     assert.equal(p.provider.deduction, '0');
-    assert.equal(p.provider.reason, 'درخواست رزرو از سمت هتل‌یار رد شد');
+    assert.equal(p.provider.reason, 'درخواست رزرو از سمت هتل رد شد');
     assert.equal(p.totals.planned, '1000');
 
     const result = await service.execute('REF1', p.fingerprint, ADMIN);
@@ -453,7 +453,7 @@ test('preview & execute: Hotelyar status -1 (rejected booking) with empty change
     assert.equal(booking.status, 'CANCELED');
     assert.equal(booking.refundedAmount, 1000n);
     assert.equal(booking.payable, 0n);
-    assert.equal(booking.statusNote, 'درخواست رزرو از سمت هتل‌یار رد شد');
+    assert.equal(booking.statusNote, 'درخواست رزرو از سمت هتل رد شد');
     await conflictOf(service.execute('REF1', p.fingerprint, ADMIN));
   }
 });

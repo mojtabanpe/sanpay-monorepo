@@ -109,3 +109,28 @@ export function sameProvider(...ids: string[]): ProviderKey {
 
   return first;
 }
+
+/**
+ * پاک‌سازی متن وضعیت/خطا پیش از ارسال به کارمند: نام هیچ تأمین‌کننده یا درگاهی
+ * (حتی در رکوردهای قبلاً ذخیره‌شده در دیتابیس) نباید به کارمند نمایش داده شود.
+ */
+export function sanitizeEmployeeStatusNote(
+  note: string | null | undefined,
+): string | null {
+  if (!note) return null;
+  const cleaned = note
+    .replace(/هتل[‌\s]*یار/g, 'هتل')
+    .replace(/اقامت[‌\s]*(۲۴|24|٢٤)/g, 'هتل')
+    .replace(/hotel\s*yar/gi, 'هتل')
+    .replace(/world\s*gds/gi, 'هتل')
+    .replace(/eghamat\s*(24)?/gi, 'هتل')
+    .replace(/grs\s*channel/gi, 'هتل')
+    .replace(/\bgrs\b/gi, 'هتل')
+    .replace(/درگاه\s*(پرداخت\s*)?(تومن|تومان)/g, 'درگاه پرداخت')
+    .replace(/تومن/g, 'درگاه پرداخت')
+    .replace(/toman\s*pay/gi, 'درگاه پرداخت')
+    .replace(/\btoman\b/gi, 'درگاه پرداخت')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || null;
+}

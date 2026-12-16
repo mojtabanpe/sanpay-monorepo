@@ -20,6 +20,8 @@ import {
   HotelCancelService,
   tehranToday,
 } from '../src/app/tourism/hotel-cancel.service';
+import { sanitizeEmployeeStatusNote } from '../src/app/tourism/providers/provider-id';
+import { TourismService } from '../src/app/tourism/tourism.service';
 
 // ─── گزارش‌های نمونه ─────────────────────────────────────────────────────────
 
@@ -130,7 +132,7 @@ test('decideCancellation: status -1 (rejected booking) refunds full amount unles
     assert.deepEqual(decideCancellation(report, 440_000_000n), {
       kind: 'refund',
       refund: 440_000_000n,
-      reason: 'درخواست رزرو از سمت هتل‌یار رد شد',
+      reason: 'درخواست رزرو از سمت هتل رد شد',
     });
   }
 
@@ -175,6 +177,80 @@ test('decideCancellation: status -1 (rejected booking) refunds full amount unles
     ).kind,
     'review',
   );
+});
+
+test('employee-facing statusNote never exposes supplier or gateway names (including legacy DB notes)', () => {
+  // خروجی‌های مستقیم decideCancellation نباید نام هیچ تأمین‌کننده‌ای داشته باشند
+  const forbidden = /هتل‌?یار|اقامت\s*[۲2][۴4]|تومن|hotelyar|worldgds|eghamat|\bgrs\b|toman/i;
+  for (const decision of [
+    decideCancellation({ reservationId: 1, status: -1 }, 1000n),
+    decideCancellation(cancelReport({ totalReturnToCustomer: 1000 }), 1000n),
+    decideCancellation(cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }), 1000n),
+    decideCancellation(cancelReport({}), 1000n),
+    decideCancellation(cancelReport({ totalReturnToCustomer: 5000 }), 1000n),
+    decideCancellation(cancelReport({ totalReturnToCustomer: 500 }, [1, 2]), 1000n),
+  ]) {
+    if ('reason' in decision) {
+      assert.equal(forbidden.test(decision.reason), false, decision.reason);
+    }
+  }
+
+  // پاک‌سازی رکوردهای قبلی ذخیره‌شده در DB برای کارمند
+  assert.equal(
+    sanitizeEmployeeStatusNote('درخواست رزرو از سمت هتل‌یار رد شد'),
+    'درخواست رزرو از سمت هتل رد شد',
+  );
+  assert.equal(
+    sanitizeEmployeeStatusNote('رزرو از سمت هتلیار لغو شد'),
+    'رزرو از سمت هتل لغو شد',
+  );
+  assert.equal(
+    sanitizeEmployeeStatusNote('رزرو از سمت اقامت۲۴ لغو شد'),
+    'رزرو از سمت هتل لغو شد',
+  );
+  assert.equal(
+    sanitizeEmployeeStatusNote('رزرو از سمت اقامت 24 رد شد'),
+    'رزرو از سمت هتل رد شد',
+  );
+  assert.equal(
+    sanitizeEmployeeStatusNote('خطای درگاه تومن / TomanPay / WorldGDS / GRS / Hotelyar'),
+    'خطای درگاه پرداخت / درگاه پرداخت / هتل / هتل / هتل',
+  );
+  // واحد پول «تومان» حفظ می‌شود
+  assert.equal(
+    sanitizeEmployeeStatusNote('مبلغ ۴۴,۰۰۰,۰۰۰ تومان برگشت داده شد'),
+    'مبلغ ۴۴,۰۰۰,۰۰۰ تومان برگشت داده شد',
+  );
+  assert.equal(sanitizeEmployeeStatusNote(null), null);
+  assert.equal(sanitizeEmployeeStatusNote(''), null);
+
+  // خروجی BookingReceipt برای کارمند نه providerName می‌فرستد و نه نام تأمین‌کننده در statusNote
+  const svc: any = Object.create(TourismService.prototype);
+  const receipt = svc.receipt(
+    {
+      id: 'b1',
+      referenceNo: '53386507',
+      provider: 'hy',
+      status: 'CANCELED',
+      hotelName: 'هتل نمونه',
+      roomType: 'دوتخته',
+      nights: 2,
+      guestName: 'کارمند',
+      amount: 440_000_000n,
+      statusNote: 'درخواست رزرو از سمت هتل‌یار رد شد',
+      refundedAmount: 440_000_000n,
+      cancellationFee: null,
+      holdExpiresAt: null,
+      createdAt: new Date('2026-12-16T00:00:00Z'),
+    },
+    'گردشگری',
+    0,
+    '2026-12-20',
+    '2026-12-22',
+  );
+  assert.equal(receipt.providerName, '');
+  assert.equal(receipt.statusNote, 'درخواست رزرو از سمت هتل رد شد');
+  assert.equal(forbidden.test(JSON.stringify(receipt)), false);
 });
 
 test('decideCancellation: confirmed booking cancel requires status 1 + totalNights 0; remaining nights → partial review', () => {
