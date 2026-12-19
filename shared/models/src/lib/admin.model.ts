@@ -336,6 +336,7 @@ export interface AdminPaymentRow {
 }
 
 export interface AdminBookingRow {
+  providerReserveId?: string | null;
   id: string;
   referenceNo: string;
   /** همان اتحادیهٔ رزرو کارمند — تکرارش اینجا باعث شد افزودن HOLD از قلم بیفتد */

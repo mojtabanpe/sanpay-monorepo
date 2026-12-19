@@ -115,7 +115,7 @@ describe('booking cards: follow-up phone and PDF download', () => {
     const labels = [
       ...summary.querySelectorAll('span.text-muted-foreground'),
     ].map((s) => s.textContent?.trim());
-    expect(labels).toEqual(['مبلغ', 'شمارهٔ پیگیری', 'تلفن پیگیری']);
+    expect(labels).toEqual(['مبلغ', 'پیگیری صنعت‌پی', 'تلفن پیگیری']);
     const tel = summary.querySelector('a')!;
     expect(tel.getAttribute('href')).toBe('tel:+989131786770');
     expect(tel.textContent?.trim()).toBe('09131786770');

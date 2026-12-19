@@ -53,7 +53,7 @@
           </span>
         </div>
 
-        <!-- ترتیب درخواستی: مبلغ، شمارهٔ پیگیری، تلفن پیگیری -->
+        <!-- ترتیب درخواستی: مبلغ، پیگیری صنعت‌پی، تلفن پیگیری -->
         <div
           class="bg-muted/50 flex flex-col gap-2 rounded-lg p-3 text-xs"
           data-testid="booking-summary"
@@ -63,9 +63,24 @@
             <span class="text-sm font-bold">{{ toman(booking.amount) }}</span>
           </div>
           <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">شمارهٔ پیگیری</span>
+            <span class="text-muted-foreground">پیگیری صنعت‌پی</span>
             <span dir="ltr" class="font-medium">{{ booking.referenceNo }}</span>
           </div>
+          @if (booking.providerReserveId) {
+            <div class="flex justify-between gap-3">
+              <span class="text-muted-foreground">کد پیگیری هتل</span>
+              <span dir="ltr" class="font-medium">{{ booking.providerReserveId }}</span>
+            </div>
+          }
+          @if (booking.status === 'PENDING' && booking.providerReserveId) {
+            <button type="button" hlmBtn variant="outline" size="sm"
+              [disabled]="busy().has(booking.id)" (click)="refresh(booking.id)">
+              بروزرسانی وضعیت
+            </button>
+            @if (refreshErrors().has(booking.id)) {
+              <span role="alert">استعلام ممکن نشد. یک دقیقه دیگر تلاش کنید.</span>
+            }
+          }
           <div class="flex justify-between gap-3">
             <span class="text-muted-foreground">تلفن پیگیری</span>
             <a

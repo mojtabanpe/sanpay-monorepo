@@ -261,3 +261,12 @@ test('flight ticket: owner only, confirmed with tickets only', async () => {
     ConflictException,
   );
 });
+
+test('hotel voucher shows both tracking codes and hides supplier text in the hotel code', async () => {
+  const doc = hotelVoucherDocument({ ...HOTEL, providerReserveId: '1015577' });
+  assert.equal(doc.trackingNo, HOTEL.referenceNo);
+  assert.ok(doc.rows.some(row => row.label === 'کد پیگیری هتل' && row.value === '1015577'));
+  for (const code of ['GRS-12', 'هتل‌یار', 'WorldGDS', 'تومن', 'اقامت۲۴']) {
+    assert.ok(!hotelVoucherDocument({...HOTEL, providerReserveId: code}).rows.some(row => row.value === code));
+  }
+});

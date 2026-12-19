@@ -134,3 +134,12 @@ export function sanitizeEmployeeStatusNote(
     .trim();
   return cleaned || null;
 }
+
+export function employeeHotelCode(value?: string | null): string | null {
+  const code = value?.trim();
+  return code &&
+    sanitizeEmployeeStatusNote(code) === code &&
+    !/grs|toman/i.test(code)
+    ? code
+    : null;
+}

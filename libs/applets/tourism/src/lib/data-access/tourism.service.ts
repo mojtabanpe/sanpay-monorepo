@@ -104,6 +104,15 @@ export class TourismService {
     return this.http.post<UpgIntentCreated>('/api/tourism/bookings', input);
   }
 
+  refreshBooking(id: string) {
+    return this.http.post<{
+      changed: boolean;
+      retryAfter: number;
+      reload?: boolean;
+      unavailable?: boolean;
+    }>(`/api/tourism/bookings/${encodeURIComponent(id)}/refresh`, {});
+  }
+
   myBookings(): Observable<BookingReceipt[]> {
     return this.http.get<BookingReceipt[]>('/api/tourism/bookings');
   }

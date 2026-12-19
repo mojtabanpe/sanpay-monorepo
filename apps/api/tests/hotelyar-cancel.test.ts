@@ -12,6 +12,7 @@ import { GdsReserveReport } from '../src/app/tourism/providers/hotelyar/gds.type
 import { TourismWebhookService } from '../src/app/tourism/tourism-webhook.service';
 import {
   HOTELYAR_SYNC_BATCH,
+  hotelyarSyncMode,
   HotelyarStatusSync,
 } from '../src/app/tourism/hotelyar-status-sync.service';
 import { GdsHttpClient } from '../src/app/tourism/providers/hotelyar/gds-http.client';
@@ -231,10 +232,11 @@ test('employee-facing statusNote never exposes supplier or gateway names (includ
     {
       id: 'b1',
       referenceNo: '53386507',
+      providerReserveId: '1015577',
       provider: 'hy',
       status: 'CANCELED',
-      hotelName: 'هتل نمونه',
-      roomType: 'دوتخته',
+      hotelName: 'هتل نمونه WorldGDS',
+      roomType: 'دوتخته هتل‌یار',
       nights: 2,
       guestName: 'کارمند',
       amount: 440_000_000n,
@@ -250,6 +252,8 @@ test('employee-facing statusNote never exposes supplier or gateway names (includ
     '2026-12-22',
   );
   assert.equal(receipt.providerName, '');
+  assert.equal(receipt.providerReserveId, '1015577');
+  assert.equal(receipt.referenceNo, '53386507');
   assert.equal(receipt.statusNote, 'درخواست رزرو از سمت هتل رد شد');
   assert.equal(forbidden.test(JSON.stringify(receipt)), false);
 });
@@ -1261,4 +1265,80 @@ test('toCancelInfo and cancel request writes sanitize supplier/gateway names in 
   const id2 = [...setup2.db.cancelRequests.keys()][0];
   await setup2.cancels.reject(id2, 'admin1', 'رد از سمت هتل‌یار');
   assert.equal(setup2.db.cancelRequests.get(id2).note, 'رد از سمت هتل');
+});
+
+test('pending sync: atomic confirmation/rejection, no second SMS or credit after replay', async () => {
+  for (const status of ['1', -1]) {
+    const db = createDb();
+    seedMixed(db);
+    const sent: string[] = [];
+    db.employee = { findUnique: async () => ({ phone: '09120000000' }) };
+    const { webhook } = services(db);
+    (webhook as any).sms = { notifyPlainText: (_: string, text: string) => sent.push(text) };
+    const report = { reservationId: 777, status, totalNights: status === -1 ? '' : '1' };
+    const sync = new HotelyarStatusSync(db, { report: async () => report } as any, webhook);
+    const snapshot = { ...db.bookings.get('b1') };
+    assert.equal((await sync.syncBooking(snapshot, false)).result, 'would-apply');
+    assert.equal(sent.length, 0);
+    const results = await Promise.all([sync.syncBooking(snapshot, true), sync.syncBooking(snapshot, true)]);
+    assert.equal(results.filter(r => r.result === 'applied').length, 1);
+    await webhook.handle({
+      action: status === -1 ? 'reserve_reject' : 'reserve',
+      detail: { reservationId: 777, report },
+    });
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], status === -1 ? /رد شد/ : /تأیید و قطعی شد/);
+    assert.equal(db.bookings.get('b1').status, status === -1 ? 'REJECTED' : 'CONFIRMED');
+    assert.equal(db.bookings.get('b1').refundedAmount, status === -1 ? 1000n : null);
+    assert.equal(refunds(db).length, status === -1 ? 2 : 0);
+  }
+});
+
+test('pending confirmation requires active nights and a clear positive status', async () => {
+  for (const report of [{status:1}, {status:1,totalNights:''}, {status:0,totalNights:2}, {status:1,totalNights:-1}]) {
+    const db = createDb();
+    seedMixed(db);
+    const { sync } = services(db, {reservationId:777,...report});
+    await sync.syncBooking(db.bookings.get('b1'), true);
+    assert.equal(db.bookings.get('b1').status, 'PENDING');
+    assert.deepEqual(refunds(db), []);
+  }
+});
+
+test('employee refresh is owner scoped and shares the 60s limit with polling', async t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = {...env, GDS_MODE:'mock', SMS_MODE:'console', HOTELYAR_STATUS_SYNC:'apply'};
+  const db = createDb();
+  seedMixed(db);
+  db.bookings.get('b1').checkin = new Date('2099-01-01');
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let calls = 0;
+  const gds = { report: async () => { calls++; return {reservationId:777,status:0}; } };
+  const sync = new HotelyarStatusSync(db, gds as any, services(db).webhook);
+  await sync.refresh('other','b1');
+  assert.equal(calls,0);
+  await Promise.all([sync.refresh('emp','b1'),sync.refresh('emp','b1'),sync.pollPending()]);
+  now += 59_999;
+  assert.equal((await sync.refresh('emp','b1')).retryAfter,1);
+  assert.equal(calls,1);
+  now++;
+  await sync.refresh('emp','b1');
+  assert.equal(calls,2);
+});
+
+test('live defaults to apply, explicit opt-out wins, mock never defaults to apply', t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = {...env, GDS_MODE:'live', HOTELYAR_STATUS_SYNC:''};
+  assert.equal(hotelyarSyncMode(), 'apply');
+  process.env.HOTELYAR_STATUS_SYNC = 'off';
+  assert.equal(hotelyarSyncMode(), 'off');
+  process.env.HOTELYAR_STATUS_SYNC = '';
+  process.env.GDS_MODE = 'mock';
+  process.env.SMS_MODE = 'console';
+  assert.equal(hotelyarSyncMode(), 'dry-run');
+  process.env.SMS_MODE = 'smsir';
+  assert.equal(hotelyarSyncMode(), 'off');
 });

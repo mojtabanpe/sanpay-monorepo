@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BookingReceipt, BookingStatus, supportTelHref } from '@sanpay/models';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
@@ -54,6 +54,7 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
   templateUrl: './my-bookings.html',
 })
 export class MyBookingsPage {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly tourism = inject(TourismService);
 
   protected readonly bookings = signal<BookingReceipt[]>([]);
@@ -71,8 +72,47 @@ export class MyBookingsPage {
   protected readonly cancelError = signal<string | null>(null);
   protected readonly sheetOpen = computed(() => this.cancelTarget() !== null);
 
+  protected readonly busy = signal(new Set<string>());
+  protected readonly refreshErrors = signal(new Set<string>());
+
   constructor() {
-    void this.load();
+    void this.load().then(async () => {
+      for (const booking of this.bookings()) {
+        if (this.destroyRef.destroyed) break;
+        if (booking.status === 'PENDING' && booking.providerReserveId)
+          await this.refresh(booking.id);
+      }
+    });
+  }
+
+  protected async refresh(id: string) {
+    if (this.busy().has(id)) return;
+    this.busy.update((ids) => new Set(ids).add(id));
+    this.refreshErrors.update((ids) => without(ids, id));
+    let delay = 60;
+    try {
+      const result = await firstValueFrom(this.tourism.refreshBooking(id));
+      delay = result.retryAfter;
+      if (result.unavailable)
+        this.refreshErrors.update((ids) => new Set(ids).add(id));
+      if (!result.reload && !result.changed) return;
+      const latest = await firstValueFrom(this.tourism.myBookings());
+      this.bookings.update((rows) =>
+        rows.map((row) =>
+          row.id === id ? (latest.find((item) => item.id === id) ?? row) : row,
+        ),
+      );
+    } catch {
+      this.refreshErrors.update((ids) => new Set(ids).add(id));
+    } finally {
+      if (!this.destroyRef.destroyed) {
+        const timer = setTimeout(() => {
+          this.busy.update((ids) => without(ids, id));
+          unregister();
+        }, delay * 1000);
+        const unregister = this.destroyRef.onDestroy(() => clearTimeout(timer));
+      }
+    }
   }
 
   /** دکمهٔ «کنسل» فقط برای رزرو قطعی‌ای که تاریخ ورودش نگذشته */
@@ -163,4 +203,10 @@ export class MyBookingsPage {
   protected readonly toman = toman;
   protected readonly count = faNumber;
   protected readonly jalali = jalali;
+}
+
+function without(ids: Set<string>, id: string) {
+  const next = new Set(ids);
+  next.delete(id);
+  return next;
 }

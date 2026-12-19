@@ -7,9 +7,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 
 // The tourism applet is lazy-loaded; load the page through its routes.
 async function loadMyBookings() {
-  const { TourismService, tourismRoutes } = await import(
-    '@sanpay/applets/tourism'
-  );
+  const { TourismService, tourismRoutes } =
+    await import('@sanpay/applets/tourism');
   const route = tourismRoutes.find((r) => r.path === 'bookings');
   if (!route?.loadComponent) throw new Error('bookings route is not lazy');
   const Page = (await route.loadComponent()) as Type<unknown>;
@@ -34,7 +33,11 @@ const base: BookingReceipt = {
 };
 
 describe('hotel cancel request', () => {
-  async function render(bookings: BookingReceipt[], requestCancel = vi.fn()) {
+  async function render(
+    bookings: BookingReceipt[],
+    requestCancel = vi.fn(),
+    refreshBooking = vi.fn(),
+  ) {
     const { TourismService, Page } = await loadMyBookings();
     TestBed.configureTestingModule({
       imports: [Page],
@@ -42,7 +45,11 @@ describe('hotel cancel request', () => {
         provideRouter([]),
         {
           provide: TourismService,
-          useValue: { myBookings: () => of(bookings), requestCancel },
+          useValue: {
+            myBookings: () => of(bookings),
+            refreshBooking,
+            requestCancel,
+          },
         },
       ],
     });
@@ -58,6 +65,31 @@ describe('hotel cancel request', () => {
   }
 
   afterEach(() => document.body.replaceChildren());
+
+  it('shows both tracking codes, checks pending on entry and blocks repeated clicks', async () => {
+    const refresh = vi.fn(() => of({ changed: false, retryAfter: 60 }));
+    const { fixture, root, button } = await render(
+      [{ ...base, status: 'PENDING', providerReserveId: '1015577' }],
+      vi.fn(),
+      refresh,
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    for (const value of [
+      'پیگیری صنعت‌پی',
+      'کد پیگیری هتل',
+      '48213907',
+      '1015577',
+    ])
+      expect(root.textContent).toContain(value);
+    expect(root.textContent).not.toContain('هتل‌یار');
+    expect(refresh).toHaveBeenCalledWith('b1');
+    const retry = button('بروزرسانی وضعیت', root);
+    if (!retry) throw new Error('Missing refresh button');
+    expect(retry.disabled).toBe(true);
+    retry.click();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 
   it('shows the cancel button only for a future CONFIRMED booking', async () => {
     const { root, button } = await render([
