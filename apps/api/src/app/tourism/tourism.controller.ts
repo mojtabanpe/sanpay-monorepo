@@ -1,3 +1,4 @@
+import { HotelyarStatusSync } from './hotelyar-status-sync.service';
 import {
   Body,
   Controller,
@@ -47,6 +48,7 @@ export class TourismController {
   constructor(
     private readonly tourism: TourismService,
     private readonly vouchers: VoucherService,
+    private readonly sync: HotelyarStatusSync,
     private readonly cancels: HotelCancelService,
   ) {}
 
@@ -105,6 +107,12 @@ export class TourismController {
     return this.tourism.book(employeeId(request), dto, {
       publicOrigin: employeePublicOriginFromRequest(request),
     });
+  }
+
+  @Post('bookings/:id/refresh')
+  @HttpCode(200)
+  refresh(@Req() request: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sync.refresh(employeeId(request), id);
   }
 
   @Get('bookings')

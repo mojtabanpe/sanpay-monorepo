@@ -52,6 +52,7 @@ import {
   ProviderKey,
   providerOf,
   sameProvider,
+  employeeHotelCode,
   sanitizeEmployeeStatusNote,
 } from './providers/provider-id';
 
@@ -642,6 +643,7 @@ export class TourismService {
   private receipt(
     booking: {
       id: string;
+      providerReserveId?: string | null;
       referenceNo: string;
       provider: string;
       status: string;
@@ -664,16 +666,17 @@ export class TourismService {
     return {
       id: booking.id,
       referenceNo: booking.referenceNo,
+      providerReserveId: employeeHotelCode(booking.providerReserveId),
       status: booking.status as BookingStatus,
       providerName: '',
-      hotelName: booking.hotelName,
-      roomType: booking.roomType,
+      hotelName: sanitizeEmployeeStatusNote(booking.hotelName) ?? 'هتل',
+      roomType: sanitizeEmployeeStatusNote(booking.roomType) ?? 'اتاق',
       checkin,
       checkout,
       nights: booking.nights,
       guestName: booking.guestName,
       amount: Number(booking.amount),
-      walletName,
+      walletName: sanitizeEmployeeStatusNote(walletName) ?? 'کیف پول',
       remainingAfter,
       statusNote: sanitizeEmployeeStatusNote(booking.statusNote),
       refundedAmount:

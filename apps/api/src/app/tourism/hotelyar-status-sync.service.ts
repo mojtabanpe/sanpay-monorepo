@@ -9,14 +9,19 @@ import {
   assertProviderIdentity,
   decideCancellation,
   lastChange,
+  statusSaysRejected,
 } from './providers/hotelyar/hotelyar-cancel';
 import { TourismWebhookService } from './tourism-webhook.service';
 
-/** `off` (پیش‌فرض) | `dry-run` فقط لاگ | `apply` اعمال لغو */
+/** `off` | `dry-run` فقط استعلام | `apply` پیش‌فرض در حالت زنده */
 export type HotelyarSyncMode = 'off' | 'dry-run' | 'apply';
 
 export function hotelyarSyncMode(): HotelyarSyncMode {
-  const value = (process.env.HOTELYAR_STATUS_SYNC ?? '').trim().toLowerCase();
+  const live = process.env.GDS_MODE === 'live';
+  if (!live && process.env.SMS_MODE !== 'console') return 'off';
+  const value = process.env.HOTELYAR_STATUS_SYNC?.trim().toLowerCase();
+  if (!value)
+    return live ? 'apply' : process.env.GDS_MODE === 'mock' ? 'dry-run' : 'off';
   return value === 'apply' || value === 'dry-run' ? value : 'off';
 }
 
@@ -64,8 +69,7 @@ export const HOTELYAR_SYNC_BATCH = 50;
  * می‌پرسد و لغو قطعی را از همان مسیر امن webhook (`applyProviderCancel`،
  * با ادعای اتمی ضد برگشت مضاعف) اعمال می‌کند.
  *
- * فقط لغو را همگام می‌کند؛ تأیید رزرو آفلاین همچنان از webhook می‌آید،
- * چون معنای کدهای وضعیتِ غیرلغو در report تأیید نشده است.
+ * رزروهای معلق علاوه بر گردش عمومی در صف سریع بررسی می‌شوند.
  */
 @Injectable()
 export class HotelyarStatusSync {
@@ -84,6 +88,72 @@ export class HotelyarStatusSync {
     private readonly gds: GdsClient,
     private readonly webhook: TourismWebhookService,
   ) {}
+
+  private pendingCursor: string | null = null;
+  private pendingRunning = false;
+  private readonly nextCheck = new Map<string, number>();
+
+  @Interval(120_000)
+  async pollPending(): Promise<void> {
+    const mode = hotelyarSyncMode();
+    if (mode === 'off' || this.pendingRunning) return;
+    this.pendingRunning = true;
+    try {
+      let bookings = await this.page(this.pendingCursor, true);
+      if (!bookings.length && this.pendingCursor)
+        bookings = await this.page(null, true);
+      this.pendingCursor =
+        bookings.length === HOTELYAR_SYNC_BATCH ? bookings[bookings.length - 1].id : null;
+      for (const booking of bookings) {
+        try {
+          await this.checkPending(booking, mode === 'apply');
+        } catch (error) {
+          this.logger.error('Pending booking sync failed', error);
+        }
+      }
+    } finally {
+      this.pendingRunning = false;
+    }
+  }
+
+  async refresh(employeeId: string, id: string) {
+    const mode = hotelyarSyncMode();
+    if (mode === 'off')
+      return { changed: false, retryAfter: 60, unavailable: true };
+    const booking = await this.prisma.hotelBooking.findFirst({
+      where: {
+        id,
+        employeeId,
+        provider: 'hy',
+        status: 'PENDING',
+        providerReserveId: { not: null },
+        refundedAmount: null,
+        refundReviewRequired: false,
+      },
+    });
+    if (!booking) return { changed: false, reload: true, retryAfter: 60 };
+    const outcome = await this.checkPending(booking, mode === 'apply');
+    return {
+      changed: outcome?.result === 'applied',
+      reload: outcome?.result === 'applied' || outcome?.result === 'duplicate',
+      unavailable:
+        !!outcome &&
+        ['error', 'mismatch', 'not-found'].includes(outcome.result),
+      retryAfter: Math.max(
+        0,
+        Math.ceil(((this.nextCheck.get(id) ?? 0) - Date.now()) / 1000),
+      ),
+    };
+  }
+
+  private async checkPending(booking: HotelBooking, apply: boolean) {
+    const now = Date.now();
+    for (const [id, until] of this.nextCheck)
+      if (until <= now) this.nextCheck.delete(id);
+    if (this.nextCheck.has(booking.id)) return null;
+    this.nextCheck.set(booking.id, now + 60_000);
+    return this.syncBooking(booking, apply);
+  }
 
   @Interval(15 * 60_000)
   async tick(): Promise<void> {
@@ -122,17 +192,24 @@ export class HotelyarStatusSync {
         : bookings[bookings.length - 1].id;
     const outcomes: HotelyarSyncOutcome[] = [];
     for (const booking of bookings) {
-      outcomes.push(await this.syncBooking(booking, apply));
+      const outcome =
+        apply && booking.status === 'PENDING'
+          ? await this.checkPending(booking, apply)
+          : await this.syncBooking(booking, apply);
+      if (outcome) outcomes.push(outcome);
     }
     return outcomes;
   }
 
   /** ترتیب ثابت id (نه updatedAt که برای رزرو بدون تغییر عوض نمی‌شود) */
-  private page(after: string | null): Promise<HotelBooking[]> {
+  private page(
+    after: string | null,
+    pendingOnly = false,
+  ): Promise<HotelBooking[]> {
     return this.prisma.hotelBooking.findMany({
       where: {
         provider: 'hy',
-        status: { in: [...OPEN_STATUSES] },
+        status: pendingOnly ? 'PENDING' : { in: [...OPEN_STATUSES] },
         providerReserveId: { not: null },
         refundedAmount: null,
         checkin: { gte: new Date(Date.now() - LOOKBACK_MS) },
@@ -204,7 +281,15 @@ export class HotelyarStatusSync {
         ...('error' in inspected ? { error: inspected.error } : {}),
       };
     }
-    const { report, decision } = inspected;
+    const { report } = inspected;
+    const rejected = statusSaysRejected(report);
+    // A conflicting partial return on an offline rejection needs manual review.
+    const decision: HotelyarCancelDecision =
+      rejected &&
+      inspected.decision.kind === 'refund' &&
+      inspected.decision.refund !== booking.amount
+        ? { kind: 'review', reason: 'مغایرت مبلغ برگشتی با رد درخواست رزرو' }
+        : inspected.decision;
     // providerReserveId در inspect قطعی شده است
     const providerReserveId = booking.providerReserveId as string;
     const outcome: HotelyarSyncOutcome = {
@@ -215,7 +300,24 @@ export class HotelyarStatusSync {
       providerStatus:
         report.status === undefined ? null : String(report.status),
     };
-    if (decision.kind === 'none' || booking.status === 'CANCEL_REQUESTED') {
+    const pending =
+      booking.status === 'PENDING' && !booking.refundReviewRequired;
+    if (
+      pending &&
+      decision.kind === 'none' &&
+      String(report.status).trim() === '1' &&
+      /^[0-9]+$/.test(String(report.totalNights).trim()) &&
+      Number(report.totalNights) > 0
+    ) {
+      if (!apply) return { ...outcome, result: 'would-apply' };
+      const changed = await this.webhook.confirmPending(booking, report);
+      return { ...outcome, result: changed ? 'applied' : 'duplicate' };
+    }
+    if (
+      decision.kind === 'none' ||
+      booking.status === 'CANCEL_REQUESTED' ||
+      (rejected && !pending)
+    ) {
       return outcome;
     }
     if (!apply) {
@@ -243,8 +345,9 @@ export class HotelyarStatusSync {
     const changed = await this.webhook.applyProviderCancel(
       booking,
       decision,
-      'sync:report',
+      rejected ? 'sync:reject' : 'sync:report',
       { reservationId: providerReserveId, report },
+      rejected ? 'REJECTED' : 'CANCELED',
     );
     await this.prisma.gdsWebhookEvent.update({
       where: { id: event.id },

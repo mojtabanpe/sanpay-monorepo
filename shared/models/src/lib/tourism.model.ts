@@ -211,6 +211,7 @@ export type BookingStatus =
 
 /** رسید رزرو — چیزی که بعد از پرداخت به کارمند نشان داده می‌شود */
 export interface BookingReceipt {
+  providerReserveId?: string | null;
   id: string;
   /** شمارهٔ پیگیری داخلی صنعت‌پی (۸ رقمی) */
   referenceNo: string;

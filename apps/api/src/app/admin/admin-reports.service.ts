@@ -349,6 +349,7 @@ export class AdminReportsService {
       items: bookings.map((booking) => ({
         id: booking.id,
         referenceNo: booking.referenceNo,
+        providerReserveId: booking.providerReserveId,
         status: booking.status,
         providerName: PROVIDER_NAMES[booking.provider] ?? '',
         hotelName: booking.hotelName,

@@ -1,3 +1,4 @@
+import { employeeHotelCode } from '../providers/provider-id';
 import {
   ConflictException,
   Injectable,
@@ -58,6 +59,7 @@ export class VoucherService {
       where: { id, employeeId },
       select: {
         referenceNo: true,
+        providerReserveId: true,
         status: true,
         hotelName: true,
         roomType: true,
@@ -103,6 +105,7 @@ export class VoucherService {
 
 export function hotelVoucherDocument(booking: {
   referenceNo: string;
+  providerReserveId?: string | null;
   hotelName: string;
   roomType: string;
   checkin: Date | string;
@@ -116,11 +119,14 @@ export function hotelVoucherDocument(booking: {
       : booking.checkin.toISOString().slice(0, 10);
   const checkout = new Date(`${checkin}T00:00:00Z`);
   checkout.setUTCDate(checkout.getUTCDate() + booking.nights);
+  const code = employeeHotelCode(booking.providerReserveId);
   return {
     title: 'رسید رزرو هتل',
     trackingNo: booking.referenceNo,
+    trackingLabel: 'پیگیری صنعت‌پی',
     subject: booking.hotelName,
     rows: [
+      ...(code ? [{ label: 'کد پیگیری هتل', value: code }] : []),
       { label: 'نوع اتاق', value: booking.roomType },
       { label: 'تاریخ ورود', value: persianDate(checkin) },
       { label: 'تاریخ خروج', value: persianDate(checkout) },

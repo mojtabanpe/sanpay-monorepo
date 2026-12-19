@@ -154,6 +154,39 @@ export class TourismWebhookService {
     return { received: true, status: 'processed' };
   }
 
+  async confirmPending(
+    booking: HotelBooking,
+    report?: GdsReserveReport,
+  ): Promise<boolean> {
+    const updated = await this.prisma.hotelBooking.updateMany({
+      where: {
+        id: booking.id,
+        status: 'PENDING',
+        refundedAmount: null,
+        refundReviewRequired: false,
+        provider: 'hy',
+        providerReserveId: booking.providerReserveId,
+      },
+      data: {
+        status: 'CONFIRMED',
+        payable: hotelPrice(report) ?? booking.payable,
+        statusNote: null,
+      },
+    });
+    if (updated.count === 1) {
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        booking.employeeId,
+        hotelOfflineConfirmedSms({
+          hotelName: booking.hotelName,
+          referenceNo: booking.referenceNo,
+        }),
+      );
+    }
+    return updated.count === 1;
+  }
+
   private async apply(
     action: string,
     reservationId: string,
@@ -199,29 +232,7 @@ export class TourismWebhookService {
           );
           return;
         }
-        const updated = await this.prisma.hotelBooking.updateMany({
-          where: {
-            id: booking.id,
-            // درخواست کنسلیِ باز کارمند با یک تأیید تکراری پاک نمی‌شود
-            status: { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
-          },
-          data: {
-            status: 'CONFIRMED',
-            payable: hotelPrice(report) ?? booking.payable,
-            statusNote: null,
-          },
-        });
-        if (updated.count === 1 && booking.status !== 'CONFIRMED') {
-          notifyEmployeeSms(
-            this.prisma,
-            this.sms,
-            booking.employeeId,
-            hotelOfflineConfirmedSms({
-              hotelName: booking.hotelName,
-              referenceNo: booking.referenceNo,
-            }),
-          );
-        }
+        await this.confirmPending(booking, report);
         return;
       }
 
@@ -302,8 +313,13 @@ export class TourismWebhookService {
     if (booking.status === 'CANCEL_REQUESTED' && !requestApproval) {
       return false;
     }
-    if (requestApproval && (decision.kind !== 'refund' || expectedRefund === undefined)) {
-      throw new BadRequestException('تأیید درخواست به مبلغ قطعی هتل‌یار نیاز دارد');
+    if (
+      requestApproval &&
+      (decision.kind !== 'refund' || expectedRefund === undefined)
+    ) {
+      throw new BadRequestException(
+        'تأیید درخواست به مبلغ قطعی هتل‌یار نیاز دارد',
+      );
     }
     // رزروی که هرگز پولش کسر نشده چیزی برای برگشت ندارد: رزروهای قبل از UPG
     // با transactionId، و رزروهای UPG از وقتی از AWAITING_PAYMENT بیرون آمده‌اند
@@ -318,7 +334,9 @@ export class TourismWebhookService {
           refundedAmount: null,
           status: requestApproval
             ? 'CANCEL_REQUESTED'
-            : { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
+            : status === 'REJECTED'
+              ? 'PENDING'
+              : { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
           ...(requestApproval && {
             provider: 'hy',
             providerReserveId: evidence.reservationId,

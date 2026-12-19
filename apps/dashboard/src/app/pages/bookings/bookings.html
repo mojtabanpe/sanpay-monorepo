@@ -11,7 +11,7 @@
     <input
       hlmInput
       class="w-full sm:w-80"
-      placeholder="شمارهٔ پیگیری، هتل، نام مسافر…"
+      placeholder="پیگیری، هتل، نام مسافر…"
       [value]="query()"
       (input)="query.set($any($event.target).value)"
       (keyup.enter)="search()"
@@ -75,7 +75,12 @@
           <tbody hlmTBody>
             @for (row of rows(); track row.id) {
               <tr hlmTr>
-                <td hlmTd dir="ltr">{{ row.referenceNo }}</td>
+                <td hlmTd>
+                  <div>پیگیری صنعت‌پی <bdi>{{ row.referenceNo }}</bdi></div>
+                  @if (row.providerReserveId) {
+                    <div>کد پیگیری هتل <bdi>{{ row.providerReserveId }}</bdi></div>
+                  }
+                </td>
                 <td hlmTd>
                   <a class="text-primary" [routerLink]="['/employees', row.employee.id]">
                     {{ row.employee.name }}

@@ -54,6 +54,7 @@ export interface VoucherDocument {
   title: string;
   /** شمارهٔ پیگیری صنعت‌پی */
   trackingNo: string;
+  trackingLabel?: string;
   /** نام هتل یا مسیر پرواز */
   subject: string;
   rows: VoucherRow[];
@@ -205,7 +206,7 @@ export function renderVoucherPdf(
     .roundedRect(left, y, right - left, 46, 8)
     .lineWidth(1)
     .stroke(LINE);
-  line('شمارهٔ پیگیری', right - 12, y + 15, 'regular', 10, MUTED);
+  line(voucher.trackingLabel ?? 'شمارهٔ پیگیری', right - 12, y + 15, 'regular', 10, MUTED);
   const tracking = voucher.trackingNo;
   line(tracking, left + 12 + width(tracking, 'bold', 18), y + 9, 'bold', 18);
   y += 62;
