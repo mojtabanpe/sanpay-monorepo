@@ -8,6 +8,7 @@
   "targets": {
     "build": {
       "executor": "@angular/build:application",
+      "inputs": ["production", "^production", "{workspaceRoot}/shared/pwa/public/**/*"],
       "outputs": ["{options.outputPath}"],
       "defaultConfiguration": "production",
       "options": {
@@ -15,6 +16,7 @@
         "browser": "apps/store/src/main.ts",
         "tsConfig": "apps/store/tsconfig.app.json",
         "assets": [
+          { "glob": "**/*", "input": "shared/pwa/public", "output": "/" },
           {
             "glob": "**/*",
             "input": "apps/store/public"

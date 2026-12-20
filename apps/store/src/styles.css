@@ -76,3 +76,28 @@
     break-inside: avoid;
   }
 }
+
+@media screen {
+  store-root {
+    display: block;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  store-root .min-h-dvh {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  store-root .min-h-dvh.justify-center {
+    padding-block: max(2.5rem, env(safe-area-inset-top))
+      max(2.5rem, env(safe-area-inset-bottom));
+  }
+
+  store-root header.sticky {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  store-root aside.sticky {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+}
