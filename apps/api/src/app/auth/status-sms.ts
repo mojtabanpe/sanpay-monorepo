@@ -1,4 +1,4 @@
-import { SmsService } from './sms.service';
+import type { SmsService } from './sms.service';
 
 export function formatSmsRial(amount: bigint | number): string {
   return Number(amount).toLocaleString('en-US');
@@ -25,18 +25,25 @@ export function sanitizeSmsText(text: string): string {
     .trim();
 }
 
+export function formatNotificationSms(body: string): string {
+  const clean = sanitizeSmsText(body.replace(/[\r\n]+/g, ' '));
+  return `سامانه صنعت پی\n${clean}\nجهان صنعت پویا\nلغو 11`;
+}
+
 export function hotelConfirmedSms(params: {
   hotelName: string;
   referenceNo: string;
   amount: bigint | number;
   saving?: bigint | number;
 }): string {
-  const base = `صنعت‌پی: رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال با موفقیت قطعی شد.`;
+  const base = `رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال با موفقیت قطعی شد.`;
   const saving = BigInt(params.saving ?? 0);
   if (saving > 0n) {
-    return `${base} مابه‌التفاوت ${formatSmsRial(saving)} ریال به کیف پول شما برگشت.`;
+    return formatNotificationSms(
+      `${base} مابه‌التفاوت ${formatSmsRial(saving)} ریال به کیف پول شما برگشت.`,
+    );
   }
-  return base;
+  return formatNotificationSms(base);
 }
 
 export function hotelPendingSms(params: {
@@ -45,33 +52,41 @@ export function hotelPendingSms(params: {
   amount: bigint | number;
   saving?: bigint | number;
 }): string {
-  const base = `صنعت‌پی: درخواست رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال ثبت شد و در انتظار تأیید هتل است.`;
+  const base = `درخواست رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال ثبت شد و در انتظار تأیید هتل است.`;
   const saving = BigInt(params.saving ?? 0);
   if (saving > 0n) {
-    return `${base} مابه‌التفاوت ${formatSmsRial(saving)} ریال به کیف پول شما برگشت.`;
+    return formatNotificationSms(
+      `${base} مابه‌التفاوت ${formatSmsRial(saving)} ریال به کیف پول شما برگشت.`,
+    );
   }
-  return base;
+  return formatNotificationSms(base);
 }
 
 export function hotelOfflineConfirmedSms(params: {
   hotelName: string;
   referenceNo: string;
 }): string {
-  return `صنعت‌پی: رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) از سوی هتل تأیید و قطعی شد.`;
+  return formatNotificationSms(
+    `رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) از سوی هتل تأیید و قطعی شد.`,
+  );
 }
 
 export function hotelCancelRequestedSms(params: {
   hotelName: string;
   referenceNo: string;
 }): string {
-  return `صنعت‌پی: درخواست کنسلی رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) ثبت شد و در دست بررسی است.`;
+  return formatNotificationSms(
+    `درخواست کنسلی رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) ثبت شد و در دست بررسی است.`,
+  );
 }
 
 export function hotelCancelRejectedSms(params: {
   hotelName: string;
   referenceNo: string;
 }): string {
-  return `صنعت‌پی: درخواست کنسلی رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) تأیید نشد و رزرو شما همچنان قطعی است.`;
+  return formatNotificationSms(
+    `درخواست کنسلی رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) تأیید نشد و رزرو شما همچنان قطعی است.`,
+  );
 }
 
 export function hotelCanceledOrRejectedSms(params: {
@@ -86,34 +101,44 @@ export function hotelCanceledOrRejectedSms(params: {
       ? `درخواست رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) از سمت هتل رد شد`
       : `رزرو هتل «${params.hotelName}» (پیگیری ${params.referenceNo}) لغو شد`;
   if (refunded > 0n) {
-    return `صنعت‌پی: ${action} و مبلغ ${formatSmsRial(refunded)} ریال به کیف پول شما برگشت.`;
+    return formatNotificationSms(
+      `${action} و مبلغ ${formatSmsRial(refunded)} ریال به کیف پول شما برگشت.`,
+    );
   }
-  return `صنعت‌پی: ${action}.`;
+  return formatNotificationSms(`${action}.`);
 }
 
 export function flightConfirmedSms(params: {
   referenceNo: string;
   amount: bigint | number;
 }): string {
-  return `صنعت‌پی: بلیت پرواز شما (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال با موفقیت صادر شد.`;
+  return formatNotificationSms(
+    `بلیت پرواز شما (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال با موفقیت صادر شد.`,
+  );
 }
 
 export function flightReviewSms(params: { referenceNo: string }): string {
-  return `صنعت‌پی: رزرو پرواز شما (پیگیری ${params.referenceNo}) ثبت شده و در حال بررسی و استعلام نهایی است.`;
+  return formatNotificationSms(
+    `رزرو پرواز شما (پیگیری ${params.referenceNo}) ثبت شده و در حال بررسی و استعلام نهایی است.`,
+  );
 }
 
 export function flightRejectedRefundSms(params: {
   referenceNo: string;
   amount: bigint | number;
 }): string {
-  return `صنعت‌پی: رزرو پرواز شما (پیگیری ${params.referenceNo}) لغو شد و مبلغ ${formatSmsRial(params.amount)} ریال به کیف پول شما برگشت.`;
+  return formatNotificationSms(
+    `رزرو پرواز شما (پیگیری ${params.referenceNo}) لغو شد و مبلغ ${formatSmsRial(params.amount)} ریال به کیف پول شما برگشت.`,
+  );
 }
 
 export function flightPriceDiffRefundSms(params: {
   referenceNo: string;
   amount: bigint | number;
 }): string {
-  return `صنعت‌پی: مابه‌التفاوت کاهش قیمت پرواز (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال به کیف پول شما برگشت.`;
+  return formatNotificationSms(
+    `مابه‌التفاوت کاهش قیمت پرواز (پیگیری ${params.referenceNo}) به مبلغ ${formatSmsRial(params.amount)} ریال به کیف پول شما برگشت.`,
+  );
 }
 
 export function walletRefundSms(params: {
@@ -122,18 +147,26 @@ export function walletRefundSms(params: {
 }): string {
   const amount = formatSmsRial(params.amount);
   if (params.purpose === 'HOTEL') {
-    return `صنعت‌پی: رزرو هتل نهایی نشد و مبلغ ${amount} ریال به کیف پول شما برگشت.`;
+    return formatNotificationSms(
+      `رزرو هتل نهایی نشد و مبلغ ${amount} ریال به کیف پول شما برگشت.`,
+    );
   }
   if (params.purpose === 'FLIGHT') {
-    return `صنعت‌پی: صدور بلیت پرواز انجام نشد و مبلغ ${amount} ریال به کیف پول شما برگشت.`;
+    return formatNotificationSms(
+      `صدور بلیت پرواز انجام نشد و مبلغ ${amount} ریال به کیف پول شما برگشت.`,
+    );
   }
   return `صنعت‌پی: پرداخت نهایی نشد و مبلغ ${amount} ریال به کیف پول شما برگشت.`;
 }
 
 export function lateGatewayWalletCreditSms(params: {
+  purpose?: string;
   amount: bigint | number;
 }): string {
-  return `صنعت‌پی: پرداخت کارتی شما پس از پایان مهلت سفارش تأیید شد و مبلغ ${formatSmsRial(params.amount)} ریال به کیف پول شخصی شما برگشت.`;
+  const body = `پرداخت کارتی شما پس از پایان مهلت سفارش تأیید شد و مبلغ ${formatSmsRial(params.amount)} ریال به کیف پول شخصی شما برگشت.`;
+  return params.purpose === 'HOTEL' || params.purpose === 'FLIGHT'
+    ? formatNotificationSms(body)
+    : `صنعت‌پی: ${body}`;
 }
 
 export function cardPayoutRequestedSms(params: {

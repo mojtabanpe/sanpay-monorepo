@@ -170,7 +170,10 @@ test('test-sms in smsir mode sends bulk request with brand and line 1000910100 a
         assert.equal(capturedHeaders['X-API-KEY'], secretKey);
         assert.equal(capturedBody['lineNumber'], 1000910100);
         assert.deepEqual(capturedBody['mobiles'], ['09123456789']);
-        assert.match(String(capturedBody['messageText']), /صنعت‌پی/);
+        assert.equal(
+          capturedBody['messageText'],
+          'سامانه صنعت پی\nپیامک آزمایشی سامانه اطلاع‌رسانی با موفقیت ارسال شد.\nجهان صنعت پویا\nلغو 11',
+        );
 
         assert.equal(res.ok, true);
         assert.equal(res.mode, 'smsir');

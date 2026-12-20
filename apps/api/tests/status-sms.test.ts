@@ -65,7 +65,7 @@ test('SmsService.sendPlainText posts to sms.ir v1/send/bulk with default line 10
     delete process.env.SMSIR_LINE_NUMBER;
 
     const svc = new SmsService();
-    await svc.sendPlainText('09121234567', 'صنعت‌پی: رزرو هتل تأیید شد.');
+    await svc.sendPlainText('09121234567', flightReviewSms({ referenceNo: 'ABC' }));
 
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://api.sms.ir/v1/send/bulk');
@@ -75,7 +75,7 @@ test('SmsService.sendPlainText posts to sms.ir v1/send/bulk with default line 10
     const body = JSON.parse(String(calls[0].init.body));
     assert.deepEqual(body, {
       lineNumber: 1000910100,
-      messageText: 'صنعت‌پی: رزرو هتل تأیید شد.',
+      messageText: 'سامانه صنعت پی\nرزرو پرواز شما (پیگیری ABC) ثبت شده و در حال بررسی و استعلام نهایی است.\nجهان صنعت پویا\nلغو 11',
       mobiles: ['09121234567'],
     });
 
@@ -168,7 +168,7 @@ test('SmsService.sendOtp keeps using v1/send/verify unchanged', async () => {
 
 // ─── 2. Brand & anti-leak check across all message templates ─────────────────
 
-test('all status SMS templates use «صنعت‌پی» and contain zero supplier/gateway names', () => {
+test('travel notices use the signed format and unrelated payments keep their existing text', () => {
   const messages = [
     hotelConfirmedSms({ hotelName: 'اسپیناس', referenceNo: 'REF1', amount: 15_000_000 }),
     hotelConfirmedSms({ hotelName: 'اسپیناس', referenceNo: 'REF1', amount: 14_000_000, saving: 1_000_000 }),
@@ -184,6 +184,20 @@ test('all status SMS templates use «صنعت‌پی» and contain zero supplier
     flightPriceDiffRefundSms({ referenceNo: 'PNR123', amount: 500_000 }),
     walletRefundSms({ purpose: 'HOTEL', amount: 10_000_000 }),
     walletRefundSms({ purpose: 'FLIGHT', amount: 20_000_000 }),
+    hotelPendingSms({ hotelName: 'هتل‌یار اقامت۲۴ تومن WorldGDS GRS', referenceNo: 'REF3', amount: 1000, saving: 10 }),
+    hotelCanceledOrRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2', status: 'CANCELED', refunded: 0 }),
+    lateGatewayWalletCreditSms({ purpose: 'HOTEL', amount: 5000 }),
+    lateGatewayWalletCreditSms({ purpose: 'FLIGHT', amount: 5000 }),
+  ];
+
+  for (const msg of messages) {
+    assert.match(msg, /^سامانه صنعت پی\n[^\r\n]+\nجهان صنعت پویا\nلغو 11$/);
+    assert.doesNotMatch(msg, FORBIDDEN_RE);
+    assert.doesNotMatch(msg, /صنعت‌پی:/);
+    assert.equal(sanitizeSmsText(msg), msg);
+  }
+
+  const otherMessages = [
     walletRefundSms({ purpose: 'STORE', amount: 3_000_000 }),
     lateGatewayWalletCreditSms({ amount: 5_000_000 }),
     cardPayoutRequestedSms({ amount: 8_000_000 }),
@@ -191,7 +205,7 @@ test('all status SMS templates use «صنعت‌پی» and contain zero supplier
     cardPayoutCreditedBackSms({ amount: 8_000_000 }),
   ];
 
-  for (const msg of messages) {
+  for (const msg of otherMessages) {
     assert.match(msg, /صنعت‌پی/, `missing brand in: ${msg}`);
     assert.doesNotMatch(msg, FORBIDDEN_RE, `supplier/gateway leaked in: ${msg}`);
   }
