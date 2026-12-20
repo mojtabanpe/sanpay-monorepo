@@ -1,0 +1,71 @@
+.sp-android-install {
+  background: #edf5ff;
+  color: #103e74;
+  border-bottom: 1px solid #c9def6;
+  padding: max(8px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right)) 12px
+    max(16px, env(safe-area-inset-left));
+  font:
+    0.9375rem/1.7 'Vazirmatn FD',
+    system-ui,
+    sans-serif;
+}
+.sp-android-install > * {
+  max-width: 32rem;
+  margin-inline: auto;
+}
+.sp-install-row,
+.sp-install-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-install-row img {
+  border-radius: 12px;
+}
+.sp-android-install button,
+.sp-install-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.sp-install-close {
+  margin-inline-start: auto;
+  font-size: 1.6rem;
+  width: 44px;
+}
+.sp-install-actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.sp-install-actions > * {
+  flex: 1 1 7.5rem;
+  border: 1px solid #0e4c94;
+  font-weight: 600;
+  gap: 4px;
+}
+.sp-install-open {
+  background: #0e4c94;
+  color: white;
+}
+.sp-install-actions a {
+  background: white;
+  color: #0e4c94;
+  text-decoration: none;
+}
+.sp-android-install p {
+  margin-top: 10px;
+  font-size: 0.875rem;
+}
+.sp-android-install :focus-visible {
+  outline: 3px solid #0e4c94;
+  outline-offset: 2px;
+}
+@media print {
+  .sp-android-install {
+    display: none;
+  }
+}
