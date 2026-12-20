@@ -178,13 +178,22 @@ export interface HotelBookingGuest extends BookingGuest {
   lastNameEn?: string;
 }
 
+export interface HotelCompanion extends BookingGuest {
+  age: number;
+  passportNumber?: string;
+}
+
 export interface CreateBookingInput {
+  companions?: HotelCompanion[];
+  capacity?: number;
+  childAges?: number[];
+  expectedAmount?: number;
   hotelId: string;
   roomId: string;
   /** ISO date (YYYY-MM-DD) */
   checkin: string;
   nights: number;
-  guest: HotelBookingGuest;
+  guest: HotelBookingGuest & { passportNumber?: string };
 }
 
 /**

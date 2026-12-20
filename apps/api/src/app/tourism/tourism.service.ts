@@ -25,6 +25,7 @@ import {
   hotelPriceBounds,
   hotelTypeOptions,
 } from '@sanpay/models';
+import { checkParty, hotelPassengers } from './hotel-party';
 import { HotelHoldRejected } from '../upg/hotel-hold-rejected';
 import { randomInt } from 'node:crypto';
 import { PaymentIntent } from '../../generated/prisma/client';
@@ -120,10 +121,11 @@ export class TourismService {
    * همان صفحه — بدون فهرست اتاق‌ها، که ۹۷٪ حجم پاسخ بود — به اپ می‌رود.
    */
   async hotelPage(dto: HotelPageDto): Promise<HotelPage> {
+    checkParty(dto.capacity, dto.childAges ?? []);
     const cityId = dto.cityId || null;
     if (cityId) this.assertFutureDate(dto.checkin);
     const key = cityId
-      ? `${cityId}|${dto.checkin}|${dto.nights}|${dto.capacity}`
+      ? `${cityId}|${dto.checkin}|${dto.nights}|${dto.capacity}|${(dto.childAges ?? []).join(',')}`
       : 'catalog';
     const cards = await this.cachedList(key, async () => {
       if (!cityId) return this.hotels(null);
@@ -135,6 +137,7 @@ export class TourismService {
           cityId,
           rate: 0,
           capacity: dto.capacity,
+          childAges: dto.childAges ?? [],
         }),
         this.cities(),
       ]);
@@ -202,6 +205,7 @@ export class TourismService {
   async search(dto: SearchHotelsDto): Promise<HotelAvailability[]> {
     this.assertFutureDate(dto.checkin);
 
+    checkParty(dto.capacity, dto.childAges ?? []);
     const params = {
       checkin: dto.checkin,
       nights: dto.nights,
@@ -209,6 +213,7 @@ export class TourismService {
       cityId: dto.cityId ?? null,
       rate: dto.rate,
       capacity: dto.capacity,
+      childAges: dto.childAges ?? [],
     };
 
     // هتل یا شهر مشخص → فقط همان تأمین‌کننده. جست‌وجوی تاریخ‌دارِ «همهٔ
@@ -235,6 +240,8 @@ export class TourismService {
     roomId: string,
     checkin: string,
     nights: number,
+    capacity = 1,
+    childAges: number[] = [],
   ): Promise<BookingQuote> {
     sameProvider(hotelId, roomId);
 
@@ -243,10 +250,17 @@ export class TourismService {
       nights,
       hotelId,
       rate: 0,
-      capacity: 1,
+      capacity,
+      childAges,
     });
 
-    const room = availability?.rooms.find((item) => item.roomId === roomId);
+    const room = availability?.rooms.find(
+      (item) =>
+        item.roomId === roomId &&
+        item.capacity >= capacity &&
+        item.freeCapacity > 0 &&
+        item.price > 0,
+    );
     if (!room) {
       throw new NotFoundException(
         'این اتاق در تاریخ انتخابی موجود نیست؛ تاریخ دیگری را امتحان کنید',
@@ -291,6 +305,7 @@ export class TourismService {
     this.assertFutureDate(dto.checkin);
 
     const providerKey = sameProvider(dto.hotelId, dto.roomId);
+    const passengers = hotelPassengers(dto, providerKey);
 
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
@@ -305,7 +320,16 @@ export class TourismService {
       dto.roomId,
       dto.checkin,
       dto.nights,
+      passengers.length,
+      dto.childAges ?? [],
     );
+    if (
+      (dto.capacity != null || dto.expectedAmount != null) &&
+      dto.expectedAmount !== quote.amount
+    )
+      throw new BadRequestException(
+        'قیمت تغییر کرده است. پیش‌فاکتور را دوباره بررسی کنید',
+      );
 
     const allowed = await this.prisma.walletAllocation.findMany({
       where: { employeeId, definition: { kind: 'TOURISM' } },
@@ -327,6 +351,7 @@ export class TourismService {
           checkin: new Date(`${quote.checkin}T00:00:00Z`),
           nights: quote.nights,
           guestName: `${dto.guest.firstName} ${dto.guest.lastName}`,
+          passengers,
           guestIdNo: dto.guest.nationalCode,
           guestFirstName: dto.guest.firstName,
           guestLastName: dto.guest.lastName,
@@ -336,7 +361,8 @@ export class TourismService {
         },
       });
       // تاریخ تولد فقط در دفترچهٔ مسافران می‌ماند و به تأمین‌کننده نمی‌رود
-      await this.travelers.remember(employeeId, [dto.guest], tx);
+      if (dto.guest.nationalCode)
+        await this.travelers.remember(employeeId, [dto.guest], tx);
       const intent = await this.upg.createIntent(
         {
           employeeId,
@@ -368,7 +394,12 @@ export class TourismService {
     const booking = await this.prisma.hotelBooking.findUniqueOrThrow({
       where: { intentId: intent.id },
     });
-    if (booking.refundedAmount != null || booking.status === 'REJECTED' || booking.status === 'CANCELED') return;
+    if (
+      booking.refundedAmount != null ||
+      booking.status === 'REJECTED' ||
+      booking.status === 'CANCELED'
+    )
+      return;
     const providerKey = booking.provider as ProviderKey;
     const checkin = booking.checkin.toISOString().slice(0, 10);
 
@@ -391,6 +422,9 @@ export class TourismService {
       throw await reject(PROVIDER_BOOKING_DISABLED_NOTE);
 
     // قیمت دوباره گرفته می‌شود — پرداخت ممکن است چند دقیقه طول کشیده باشد
+    const passengers = booking.passengers as ReturnType<
+      typeof hotelPassengers
+    > | null;
     let quote: BookingQuote;
     try {
       quote = await this.quote(
@@ -399,6 +433,8 @@ export class TourismService {
         booking.roomId,
         checkin,
         booking.nights,
+        passengers?.length ?? 1,
+        passengers?.filter((g) => g.age < 12).map((g) => g.age) ?? [],
       );
     } catch {
       throw await reject('این اتاق دیگر در دسترس نیست');
@@ -414,6 +450,7 @@ export class TourismService {
         roomId: booking.roomId,
         checkin,
         nights: booking.nights,
+        passengers: passengers ?? undefined,
         guest: {
           firstName: booking.guestFirstName ?? '',
           lastName: booking.guestLastName ?? '',

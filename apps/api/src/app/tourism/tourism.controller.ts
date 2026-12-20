@@ -89,6 +89,8 @@ export class TourismController {
     @Query('roomId') roomId: string,
     @Query('checkin') checkin: string,
     @Query('nights', ParseIntPipe) nights: number,
+    @Query('capacity') capacity = '1',
+    @Query('childAges') childAges = '',
   ): Promise<BookingQuote> {
     return this.tourism.quote(
       employeeId(request),
@@ -96,6 +98,12 @@ export class TourismController {
       roomId,
       checkin,
       nights,
+      Number(capacity),
+      childAges === ''
+        ? []
+        : String(childAges)
+            .split(',')
+            .map((a) => (/^\d+$/.test(a) ? Number(a) : NaN)),
     );
   }
 

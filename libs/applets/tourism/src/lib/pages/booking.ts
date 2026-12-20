@@ -25,6 +25,7 @@ import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { HlmSkeletonImports } from '@sanpay/ui/skeleton';
 import { toLatinDigits } from '@sanpay/forms';
 import { firstValueFrom } from 'rxjs';
+import { readParty, partyQuery } from './hotel-party';
 import { TourismService } from '../data-access/tourism.service';
 import { TravelerBook } from '../ui/traveler-book';
 import {
@@ -71,6 +72,47 @@ export class BookingPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
+  private readonly params = this.route.snapshot.queryParamMap;
+  protected readonly party = readParty(this.params);
+  protected readonly capacity = this.party.adults + this.party.childAges.length;
+  protected readonly allowPassport =
+    this.params.get('hotelId')?.startsWith('eg:') ?? false;
+  protected readonly usePassport = signal(false);
+  protected readonly companions = signal(
+    Array.from({ length: this.capacity - 1 }, (_, i) => ({
+      firstName: '',
+      lastName: '',
+      mobile: '',
+      document: '',
+      passport: false,
+      age:
+        i < this.party.adults - 1
+          ? ''
+          : String(this.party.childAges[i - this.party.adults + 1]),
+    })),
+  );
+  protected changeGuest(
+    index: number,
+    key: 'firstName' | 'lastName' | 'mobile' | 'document' | 'age' | 'passport',
+    value: string | boolean,
+  ) {
+    this.companions.update((list) =>
+      list.map((g, i) =>
+        i === index
+          ? {
+              ...g,
+              [key]: typeof value === 'string' ? toLatinDigits(value) : value,
+            }
+          : g,
+      ),
+    );
+  }
+  private identity(value: string, passport: boolean) {
+    return passport
+      ? { nationalCode: '', passportNumber: value.trim().toUpperCase() }
+      : { nationalCode: value.trim() };
+  }
+
   protected readonly quote = signal<BookingQuote | null>(null);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
@@ -102,9 +144,14 @@ export class BookingPage {
     pattern(traveler.lastName, PERSIAN_NAME, {
       message: 'نام خانوادگی را با حروف فارسی بنویسید',
     });
-    pattern(traveler.nationalCode, /^\d{10}$/, {
-      message: 'کد ملی باید ۱۰ رقم باشد',
-    });
+    required(traveler.nationalCode, { message: 'مدرک شناسایی را وارد کنید' });
+    pattern(
+      traveler.nationalCode,
+      this.allowPassport ? /^[A-Za-z0-9]{5,20}$/ : /^\d{10}$/,
+      {
+        message: 'شماره مدرک شناسایی معتبر نیست',
+      },
+    );
     pattern(traveler.mobile, /^09\d{9}$/, {
       message: 'شمارهٔ موبایل معتبر نیست',
     });
@@ -138,7 +185,6 @@ export class BookingPage {
   });
   protected readonly allocationId = signal('');
 
-  private readonly params = this.route.snapshot.queryParamMap;
   private readonly hotelId = this.params.get('hotelId') ?? '';
   private readonly roomId = this.params.get('roomId') ?? '';
   private readonly checkin = this.params.get('checkin') ?? '';
@@ -203,6 +249,8 @@ export class BookingPage {
           this.roomId,
           this.checkin,
           this.nights,
+          this.capacity,
+          this.party.childAges,
         ),
       );
       this.quote.set(quote);
@@ -216,6 +264,7 @@ export class BookingPage {
   }
 
   private fillTraveler(traveler: HotelBookingGuest, key: string): void {
+    this.usePassport.set(false);
     this.travelerModel.set({
       firstName: persianOnly(traveler.firstName),
       lastName: persianOnly(traveler.lastName),
@@ -237,16 +286,49 @@ export class BookingPage {
       this.error.set(null);
       try {
         const traveler = this.travelerModel();
+        const companions = this.companions().map((g) => ({
+          firstName: g.firstName.trim(),
+          lastName: g.lastName.trim(),
+          age: Number(g.age),
+          mobile: g.mobile.trim() || traveler.mobile.trim(),
+          ...this.identity(g.document, g.passport),
+        }));
+        if (
+          (!this.usePassport() && !/^\d{10}$/.test(traveler.nationalCode)) ||
+          companions.some(
+            (g, i) =>
+              !g.firstName ||
+              !g.lastName ||
+              !PERSIAN_NAME.test(g.firstName) ||
+              !PERSIAN_NAME.test(g.lastName) ||
+              !/^09\d{9}$/.test(g.mobile) ||
+              !(g.passportNumber
+                ? /^[A-Z0-9]{5,20}$/.test(g.passportNumber)
+                : /^\d{10}$/.test(g.nationalCode)) ||
+              !Number.isInteger(g.age) ||
+              g.age > 120 ||
+              (i < this.party.adults - 1 && g.age < 12),
+          )
+        ) {
+          this.error.set(
+            'نام، سن، مدرک شناسایی و شماره تماس مسافران را بررسی کنید',
+          );
+          return;
+        }
         const { intentId } = await firstValueFrom(
           this.tourism.book({
             hotelId: this.hotelId,
             roomId: this.roomId,
             checkin: this.checkin,
             nights: this.nights,
+            capacity: this.capacity,
+            childAges: this.party.childAges,
+            companions,
+            expectedAmount: this.quote()?.amount,
             guest: {
               firstName: traveler.firstName.trim(),
               lastName: traveler.lastName.trim(),
-              nationalCode: traveler.nationalCode.trim(),
+              ...this.identity(traveler.nationalCode, this.usePassport()),
               mobile: traveler.mobile.trim(),
               birthdate: traveler.birthdate,
               ...(traveler.firstNameEn?.trim()
@@ -269,7 +351,11 @@ export class BookingPage {
 
   protected back(): void {
     void this.router.navigate(['/tourism/hotels', this.hotelId], {
-      queryParams: { checkin: this.checkin, nights: this.nights },
+      queryParams: {
+        ...partyQuery(this.party),
+        checkin: this.checkin,
+        nights: this.nights,
+      },
     });
   }
 

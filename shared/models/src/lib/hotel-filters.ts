@@ -213,6 +213,7 @@ export interface HotelPageRequest {
   nights: number;
   /** تعداد نفرات هر اتاق */
   capacity: number;
+  childAges?: number[];
   filters: HotelFilters;
   /** از ۱ */
   page: number;

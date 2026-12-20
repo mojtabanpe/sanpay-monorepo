@@ -103,6 +103,49 @@ describe('booking cards: follow-up phone and PDF download', () => {
     return { fixture, http, el: fixture.nativeElement as HTMLElement };
   }
 
+  it('carries occupancy into the quote and renders every companion without supplier labels', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    try {
+      const queryParamMap = convertToParamMap({
+        hotelId: 'eg:3',
+        roomId: 'eg:3:4:5',
+        adults: '2',
+        ages: '7,0',
+        checkin: '2030-01-01',
+        nights: '1',
+      });
+      const { fixture, http, el } = await render('book', [
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap } } },
+      ]);
+      const req = http.expectOne((r) => r.url === '/api/tourism/quote');
+      expect(req.request.params.get('capacity')).toBe('4');
+      expect(req.request.params.get('childAges')).toBe('7,0');
+      req.flush({
+        room: { roomType: 'خانوادگی' },
+        checkin: '2030-01-01',
+        checkout: '2030-01-02',
+        nights: 1,
+        amount: 20000,
+        wallets: [],
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('input[maxlength="20"]').length).toBe(3);
+      expect(el.textContent).toContain('نوزاد زیر یک سال');
+      expect(el.textContent).toContain('کودک 7 ساله');
+      expect(el.textContent).not.toMatch(/هتل‌یار|اقامت۲۴|تومن|WorldGDS|GRS/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('hotel card: amount, tracking no, then the follow-up phone (tel link); no supplier name', async () => {
     const { fixture, http, el } = await render('bookings');
     http

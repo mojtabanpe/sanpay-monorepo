@@ -27,6 +27,7 @@ export interface HotelSearchFilters {
   rate: number;
   /** تعداد نفرات هر اتاق */
   capacity: number;
+  childAges?: number[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -64,6 +65,7 @@ export class TourismService {
     checkin: string,
     nights: number,
     capacity = 2,
+    childAges: number[] = [],
   ): Observable<HotelAvailability[]> {
     return this.http.post<HotelAvailability[]>('/api/tourism/search', {
       checkin,
@@ -71,6 +73,7 @@ export class TourismService {
       hotelId,
       rate: 0,
       capacity,
+      childAges,
     });
   }
 
@@ -90,12 +93,16 @@ export class TourismService {
     roomId: string,
     checkin: string,
     nights: number,
+    capacity = 1,
+    childAges: number[] = [],
   ): Observable<BookingQuote> {
     const params = new HttpParams()
       .set('hotelId', hotelId)
       .set('roomId', roomId)
       .set('checkin', checkin)
-      .set('nights', nights);
+      .set('nights', nights)
+      .set('capacity', capacity)
+      .set('childAges', childAges.join(','));
     return this.http.get<BookingQuote>('/api/tourism/quote', { params });
   }
 

@@ -101,6 +101,10 @@ export class HotelyarProvider extends HotelProvider {
 
     return results
       .map(toAvailability)
+      .map((h) => ({
+        ...h,
+        rooms: h.rooms.filter((r) => r.capacity >= params.capacity),
+      }))
       .filter((availability) => availability.rooms.length > 0);
   }
 
@@ -132,7 +136,13 @@ export class HotelyarProvider extends HotelProvider {
           family: request.guest.lastName,
           early: '0',
           late: '0',
-          description: '',
+          // GDS v6.3 p.27: one passenger entry per room. Extra beds cost
+          // separately. These guests are within the quoted room capacity.
+          description:
+            request.passengers
+              ?.slice(1)
+              .map((g) => `${g.firstName} ${g.lastName} (${g.age} سال)`)
+              .join('، ') ?? '',
           mobile: request.guest.mobile,
           idNo: request.guest.nationalCode,
           extraPerson: [],
