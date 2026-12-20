@@ -164,7 +164,8 @@ export class TourismWebhookService {
         status: 'PENDING',
         refundedAmount: null,
         refundReviewRequired: false,
-        provider: 'hy',
+        provider: booking.provider,
+        amount: booking.amount,
         providerReserveId: booking.providerReserveId,
       },
       data: {
@@ -332,6 +333,12 @@ export class TourismWebhookService {
         where: {
           id: booking.id,
           refundedAmount: null,
+          ...(booking.provider === 'eg' && {
+            provider: 'eg',
+            providerReserveId: evidence.reservationId,
+            amount: booking.amount,
+            refundReviewRequired: false,
+          }),
           status: requestApproval
             ? 'CANCEL_REQUESTED'
             : status === 'REJECTED'
@@ -467,6 +474,12 @@ export class TourismWebhookService {
           id: bookingId,
           status: 'CANCEL_REQUESTED',
           refundedAmount: null,
+          ...(booking.provider === 'eg' && {
+            providerReserveId: booking.providerReserveId,
+            amount: booking.amount,
+            settledAt: null,
+            refundReviewRequired: false,
+          }),
         },
         data: { refundedAmount: 0n },
       });
@@ -627,7 +640,8 @@ export class TourismWebhookService {
     if (!referenceNo) {
       return null;
     }
-    return this.prisma.hotelBooking.findUnique({ where: { referenceNo } });
+    const candidate = await this.prisma.hotelBooking.findUnique({ where: { referenceNo } });
+    return candidate?.provider === 'hy' ? candidate : null;
   }
 }
 

@@ -132,8 +132,25 @@ export class TourismController {
 
   /**
    * درخواست کنسلی رزرو قطعی هتل — رزرو «در حال کنسل شدن» می‌شود و
-   * پشتیبانی با تأمین‌کننده هماهنگ می‌کند؛ به تأمین‌کننده خودکار چیزی نمی‌رود.
+   * پذیرش جریمه یا انصراف با تصمیم کارمند انجام می‌شود.
    */
+  @Post('bookings/:id/cancel-decision')
+  cancelDecision(
+    @Req() request: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body('accept') accept: unknown,
+    @Body('penalty') penalty: unknown,
+    @Body('createdAt') createdAt: unknown,
+  ) {
+    return this.cancels.decide(
+      employeeId(request),
+      id,
+      accept,
+      penalty,
+      createdAt,
+    );
+  }
+
   @Post('bookings/:id/cancel-request')
   requestCancel(
     @Req() request: Request,

@@ -84,6 +84,10 @@
                 <span hlmBadge [variant]="statusVariant(row.status)">
                   {{ statusLabels[row.status] }}
                 </span>
+                @if (row.cancelRequestedAt) {
+                  <div class="max-w-64 whitespace-normal break-words text-destructive">درخواست کنسلی در انتظار بررسی<br>{{ jalaliTime(row.cancelRequestedAt) }}<br>{{ row.cancelNote }}</div>
+                }
+
               </td>
               <td hlmTd>{{ row.refunded ? 'برگشت داده شد' : '—' }}</td>
               <td hlmTd class="text-muted-foreground text-xs">

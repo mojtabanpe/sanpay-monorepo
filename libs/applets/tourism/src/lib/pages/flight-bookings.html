@@ -95,7 +95,19 @@
           <span>شماره بلیت: <bdi>{{ ticket.number }}</bdi></span>
           <span>PNR: <bdi>{{ ticket.pnr }}</bdi></span>
         </div>
-        } @if (booking.status === 'CONFIRMED' && booking.tickets.length) {
+        }
+        @if (booking.cancelRequestedAt) {
+          <p>درخواست کنسلی در انتظار بررسی پشتیبانی است. بلیت هنوز لغو نشده است.</p>
+        } @else if (booking.status === 'CONFIRMED' && !booking.refunded) {
+          <details class="my-3">
+            <summary class="cursor-pointer text-destructive">درخواست کنسلی</summary>
+            <p>پشتیبانی درخواست شما را بررسی می‌کند. ثبت درخواست باعث لغو فوری بلیت نمی‌شود.</p>
+            <textarea #note maxlength="300" aria-label="توضیحات کنسلی" placeholder="توضیحات اختیاری" class="w-full rounded border p-2"></textarea>
+            <button type="button" hlmBtn [disabled]="requesting()" (click)="requestCancellation(booking.id, note.value)">ثبت درخواست کنسلی</button>
+            @if (requestError() === booking.id) { <p role="alert">ثبت درخواست ناموفق بود. صفحه را بازخوانی کنید.</p> }
+          </details>
+        }
+        @if (booking.status === 'CONFIRMED' && booking.tickets.length) {
         <button
           hlmBtn
           variant="outline"

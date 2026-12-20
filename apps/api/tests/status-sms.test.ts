@@ -501,3 +501,56 @@ test('FlightsService sends SMS on ticket issued and on rejection refund', async 
   assert.match(sent[1].text, /20,000,000 ریال/);
   assert.doesNotMatch(sent[1].text, FORBIDDEN_RE);
 });
+
+test('bulk diagnostics distinguish acceptance, provider rejection and malformed HTTP errors without PII', async t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, SMS_MODE:'smsir', SMSIR_API_KEY:'fixture-only' };
+  const sms = new SmsService();
+  const logs:string[]=[];
+  const log = (msg:string) => logs.push(msg);
+  Object.assign((sms as any).logger, {log,warn:log,error:log});
+  const phone='09121234567';
+  const responses=[
+    Response.json({status:1,data:{packId:'p1'}}),
+    Response.json({status:7,message:phone}),
+    new Response('fixture-only',{status:503}),
+  ];
+  t.mock.method(globalThis,'fetch',async()=>responses.shift());
+  await sms.sendPlainText(phone,'test');
+  await assert.rejects(sms.sendPlainText(phone,'test'));
+  await assert.rejects(sms.sendPlainText(phone,'test'));
+  const output=logs.join(' ');
+  assert.match(output,/accepted HTTP=200 status=1 id=p1/);
+  assert.match(output,/rejected HTTP=200 status=7/);
+  assert.match(output,/HTTP=503 status=invalid-response/);
+  assert.doesNotMatch(output,/09121234567|fixture-only/);
+});
+
+test('notification template is opt-in, falls back on explicit rejection only and leaves OTP separate', async t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, SMS_MODE:'smsir', SMSIR_API_KEY:'fixture-only', SMSIR_NOTIFY_TEMPLATE_ID:'764052' };
+  delete process.env.SMSIR_NOTIFY_PARAM_NAME;
+  const calls:any[]=[];
+  const sms = new SmsService();
+  const phone='09121234567';
+  t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
+    calls.push({url,...JSON.parse(String(init.body))});
+    if (calls.length===4) throw new Error('timeout');
+    return Response.json({status:calls.length===2?7:1,data:{messageId:123}});
+  });
+  await sms.sendPlainText(phone,'test');
+  assert.equal(calls.length,1);
+  assert.match(calls[0].url,/send\/verify$/);
+  assert.equal(calls[0].templateId,764052);
+  assert.deepEqual(calls[0].parameters,[{name:'TEXT',value:'test'}]);
+  process.env.SMSIR_NOTIFY_PARAM_NAME='NOTICE';
+  await sms.sendPlainText(phone,'test');
+  assert.equal(calls[1].parameters[0].name,'NOTICE');
+  assert.match(calls[2].url,/send\/bulk$/);
+  await assert.rejects(sms.sendPlainText(phone,'test'));
+  assert.equal(calls.length,4);
+  await sms.sendOtp(phone,'12345');
+  assert.notEqual(calls[4].templateId,764052);
+});

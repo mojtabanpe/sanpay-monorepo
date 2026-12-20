@@ -1,3 +1,4 @@
+import { HotelHoldRejected } from './hotel-hold-rejected';
 import {
   BadRequestException,
   ConflictException,
@@ -29,6 +30,7 @@ import { SmsService } from '../auth/sms.service';
 import {
   lateGatewayWalletCreditSms,
   notifyEmployeeSms,
+  hotelCanceledOrRejectedSms,
   walletRefundSms,
 } from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1052,7 +1054,14 @@ export class UpgService {
           this.prisma,
           this.sms,
           intent.employeeId,
-          walletRefundSms({ purpose: intent.purpose, amount: refunded }),
+          error instanceof HotelHoldRejected
+            ? hotelCanceledOrRejectedSms({
+                hotelName: error.hotelName,
+                referenceNo: error.referenceNo,
+                status: 'REJECTED',
+                refunded,
+              })
+            : walletRefundSms({ purpose: intent.purpose, amount: refunded }),
         );
       }
     }

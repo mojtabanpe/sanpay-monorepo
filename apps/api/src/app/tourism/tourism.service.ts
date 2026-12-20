@@ -25,6 +25,7 @@ import {
   hotelPriceBounds,
   hotelTypeOptions,
 } from '@sanpay/models';
+import { HotelHoldRejected } from '../upg/hotel-hold-rejected';
 import { randomInt } from 'node:crypto';
 import { PaymentIntent } from '../../generated/prisma/client';
 import { SmsService } from '../auth/sms.service';
@@ -367,6 +368,7 @@ export class TourismService {
     const booking = await this.prisma.hotelBooking.findUniqueOrThrow({
       where: { intentId: intent.id },
     });
+    if (booking.refundedAmount != null || booking.status === 'REJECTED' || booking.status === 'CANCELED') return;
     const providerKey = booking.provider as ProviderKey;
     const checkin = booking.checkin.toISOString().slice(0, 10);
 
@@ -456,6 +458,8 @@ export class TourismService {
         reserved.reserveRef,
       );
     }
+
+    if (finalStatus === 'REJECTED' || finalStatus === 'CANCELED') return;
 
     // ارزان‌تر شد: مابه‌التفاوت همین حالا برمی‌گردد
     const saving = booking.amount - BigInt(quote.amount);
@@ -557,6 +561,8 @@ export class TourismService {
         .byKey(providerKey)
         .confirm(reserveRef);
 
+      if (confirmed.status === 'REJECTED')
+        throw new BadRequestException('رزرو از سوی هتل رد شد');
       await this.prisma.hotelBooking.update({
         where: { id: bookingId },
         data: { status: confirmed.status, holdExpiresAt: null },
@@ -567,24 +573,28 @@ export class TourismService {
         `نهایی‌سازی رزرو ${bookingId} نزد ${PROVIDER_NAMES[providerKey]} شکست خورد — اعتبار برگشت داده می‌شود`,
         error instanceof Error ? error.stack : String(error),
       );
-      const booking = await this.prisma.hotelBooking.update({
+      const booking = await this.prisma.hotelBooking.findUniqueOrThrow({
         where: { id: bookingId },
+      });
+      const claim = await this.prisma.hotelBooking.updateMany({
+        where: { id: bookingId, status: 'HOLD', refundedAmount: null },
         data: {
           status: 'REJECTED',
           canceledAt: new Date(),
-          statusNote:
-            'نهایی‌سازی رزرو نزد هتل انجام نشد؛ مبلغ برگشت داده شد',
+          holdExpiresAt: null,
+          statusNote: 'نهایی‌سازی رزرو نزد هتل انجام نشد',
+          refundedAmount: booking.amount,
+          payable: 0n,
         },
       });
-      await this.prisma.hotelBooking.update({
-        where: { id: bookingId },
-        data: { refundedAmount: booking.amount, payable: 0n },
-      });
+      if (claim.count === 1)
+        throw new HotelHoldRejected(booking.hotelName, booking.referenceNo);
 
-      // UPG با همین خطا کل مبلغ را برمی‌گرداند
-      throw new BadRequestException(
-        'رزرو در مهلت مقرر نهایی نشد؛ مبلغ برگشت داده شد. لطفاً دوباره تلاش کنید',
-      );
+      // Another transition won. Never trigger a second UPG refund.
+      const current = await this.prisma.hotelBooking.findUniqueOrThrow({
+        where: { id: bookingId },
+      });
+      return current.status;
     }
   }
 

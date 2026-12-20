@@ -349,6 +349,7 @@ type Row = Record<string, any>;
 
 function matches(row: Row, where: Row): boolean {
   return Object.entries(where).every(([key, cond]) => {
+    if (key === 'OR') return cond.some((branch: Row) => matches(row, branch));
     if (cond && typeof cond === 'object' && !(typeof cond === 'bigint')) {
       if ('notIn' in cond) return !cond.notIn.includes(row[key]);
       if ('in' in cond) return cond.in.includes(row[key]);
@@ -1341,4 +1342,83 @@ test('live defaults to apply, explicit opt-out wins, mock never defaults to appl
   assert.equal(hotelyarSyncMode(), 'dry-run');
   process.env.SMS_MODE = 'smsir';
   assert.equal(hotelyarSyncMode(), 'off');
+});
+
+test('eg: only matching pending reports apply once, even with concurrent refresh', async t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = {...env, GRS_MODE:'live', GDS_MODE:'live', TOURISM_PROVIDER_BOOKING:'enabled'};
+  for (const status of ['booked','definite','overbooking','rejected']) {
+    const db = createDb();
+    seedMixed(db);
+    const sent: string[] = [];
+    db.employee = {findUnique: async () => ({phone:'09120000000'})};
+    const { webhook } = services(db);
+    (webhook as any).sms = {notifyPlainText: (_: string, text: string) => sent.push(text)};
+    const row = db.bookings.get('b1');
+    Object.assign(row,{provider:'eg', payable:1000n});
+    const snapshot = {...row};
+    const details = {status, confirmation_code:'bad', agency_confirmation_code:'REF1', total_sales_price:1000};
+    const sync = new HotelyarStatusSync(db, {} as any, webhook, {reserveDetails:async()=>details} as any);
+    assert.equal((await sync.syncBooking(snapshot,true)).result,'mismatch');
+    details.confirmation_code='777';
+    details.total_sales_price=999;
+    assert.equal((await sync.syncBooking(snapshot,true)).result,'mismatch');
+    details.total_sales_price=1000;
+    const results=await Promise.all([sync.syncBooking(snapshot,true),sync.syncBooking(snapshot,true)]);
+    assert.equal(results.filter(r=>r.result==='applied').length,1);
+    const rejected = ['overbooking','rejected'].includes(status);
+    assert.equal(row.status,rejected?'REJECTED':'CONFIRMED');
+    assert.equal(row.refundedAmount,rejected?1000n:null);
+    assert.equal(sent.length,1);
+  }
+});
+
+test('eg: employee sees fee, stale fee is blocked, accept or decline once', async t => {
+  const env = process.env;
+  t.after(()=>{ process.env=env; });
+  process.env = {...env, GRS_MODE:'live', GDS_MODE:'live', TOURISM_PROVIDER_BOOKING:'enabled'};
+  for (const accept of [true,false]) {
+    const {db,webhook}=cancelSetup();
+    const booking=db.bookings.get('b1');
+    Object.assign(booking,{provider:'eg',payable:1000n});
+    const current=()=>[...db.cancelRequests.values()][0];
+    db.hotelCancelRequest.findUniqueOrThrow=db.hotelCancelRequest.findUnique;
+    db.hotelCancelRequest.findFirst=async({where}:any)=> {
+      const {booking:filter,...rest}=where;
+      return matches(current(),rest) && matches(booking,filter)?{...current(),booking}:null;
+    };
+    const d={confirmation_code:'777',total_sales_price:1000,total_canellation_fee:200,status:'canceling'};
+    let calls=0;
+    const grs={
+      cancel:async()=>d, reserveDetails:async()=>d,
+      acceptCancel:async()=>{calls++;return {...d,status:'canceled'};},
+      rejectCancel:async()=>{calls++;return {...d,status:'cancellation_rejected'};},
+    };
+    const service=new HotelCancelService(db,webhook,undefined,grs as any);
+    const quote=await service.request('emp','b1');
+    assert.equal(quote.penalty,200);
+    assert.equal(refunds(db).length,0);
+    await rejects(()=>service.decide('other','b1',accept,200,quote.createdAt),409);
+    await rejects(()=>service.decide('emp','b1',accept,0,quote.createdAt),409);
+    assert.equal(calls,0);
+    const decide=()=>service.decide('emp','b1',accept,200,quote.createdAt);
+    await Promise.allSettled([decide(),decide()]);
+    assert.equal(calls,1);
+    assert.equal(booking.status,accept?'CANCELED':'CONFIRMED');
+    assert.equal(booking.refundedAmount,accept?800n:null);
+  }
+});
+
+test('ordinary hold rejection throws to UPG for a full refund',async()=>{
+  const db=createDb();
+  seedMixed(db,'HOLD');
+  const service=Object.create(TourismService.prototype);
+  service.prisma=db;
+  service.logger={error:()=>undefined};
+  service.providers={byKey:()=>({confirm:async()=>({status:'REJECTED'})})};
+  await assert.rejects(service.finalizeHold('b1','eg','777'),{name:'HotelHoldRejected'});
+  assert.equal(await service.finalizeHold('b1','eg','777'),'REJECTED');
+  assert.equal(db.bookings.get('b1').status,'REJECTED');
+  assert.equal(db.bookings.get('b1').refundedAmount,1000n);
 });

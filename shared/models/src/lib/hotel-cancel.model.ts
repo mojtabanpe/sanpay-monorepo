@@ -9,6 +9,7 @@ export type HotelCancelRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 /** آخرین درخواست کنسلی یک رزرو، روی کارت رزرو کارمند */
 export interface BookingCancelRequestInfo {
+  penalty?: number;
   status: HotelCancelRequestStatus;
   createdAt: string;
   decidedAt: string | null;
@@ -20,6 +21,7 @@ export interface BookingCancelRequestInfo {
 
 /** ردیف «درخواست‌های کنسلی» در داشبورد */
 export interface AdminHotelCancelRequest {
+  providerPhase?: string | null;
   id: string;
   status: HotelCancelRequestStatus;
   createdAt: string;

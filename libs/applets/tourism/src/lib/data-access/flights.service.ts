@@ -38,6 +38,12 @@ export class FlightsService {
     );
   }
   /** بلیت PDF رزرو قطعی پرواز */
+  requestCancellation(id: string, note: string) {
+    return this.http.post(
+      `/api/tourism/flights/bookings/${encodeURIComponent(id)}/cancel-request`,
+      { note },
+    );
+  }
   ticket(id: string) {
     return this.http.get(
       `/api/tourism/flights/bookings/${encodeURIComponent(id)}/ticket`,

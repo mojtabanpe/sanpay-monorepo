@@ -393,6 +393,13 @@ test('wallet history is employee-scoped, hides personal funds and paginates cred
         assert.deepEqual(query.where, {
           employeeId: current.id,
           allocation: { definition: { kind: { not: 'PERSONAL' } } },
+          NOT: {
+            type: 'TOPUP',
+            allocation: {
+              OR: [{ isActive: false }, { definition: { isActive: false } }, { definition: { deletedAt: { not: null } } }],
+              transactions: { none: { type: { not: 'TOPUP' } } },
+            },
+          },
         });
         assert.deepEqual(query.cursor, { id: 'previous-page' });
         assert.equal(query.skip, 1);

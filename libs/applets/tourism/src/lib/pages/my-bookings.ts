@@ -137,6 +137,29 @@ export class MyBookingsPage {
     if (state === 'closed' && !this.canceling()) this.cancelTarget.set(null);
   }
 
+  protected readonly decisionError = signal('');
+  protected async decideCancel(booking: BookingReceipt, accept: boolean) {
+    const req = booking.cancelRequest;
+    if (this.canceling() || req?.penalty == null) return;
+    this.canceling.set(true);
+    this.decisionError.set('');
+    try {
+      await firstValueFrom(
+        this.tourism.decideCancel(
+          booking.id,
+          accept,
+          req.penalty,
+          req.createdAt,
+        ),
+      );
+    } catch {
+      this.decisionError.set(booking.id);
+    } finally {
+      this.canceling.set(false);
+      await this.load();
+    }
+  }
+
   protected async confirmCancel(): Promise<void> {
     const booking = this.cancelTarget();
     if (!booking || this.canceling()) return;
@@ -155,6 +178,7 @@ export class MyBookingsPage {
       );
       this.canceling.set(false);
       this.cancelTarget.set(null);
+      if (request.status !== 'PENDING') await this.load();
     } catch (e) {
       const message =
         e instanceof HttpErrorResponse && typeof e.error?.message === 'string'

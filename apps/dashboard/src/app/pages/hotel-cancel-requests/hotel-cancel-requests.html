@@ -92,7 +92,9 @@
                 }
               </td>
               <td hlmTd class="min-w-56 whitespace-normal">
-                @if (row.status === 'PENDING' && (canWrite() || (row.booking.provider === 'hy' && canInspect()))) {
+                @if (row.status === 'PENDING' && row.providerPhase) {
+                  {{ row.providerPhase === 'QUOTE' ? 'منتظر تصمیم کارمند دربارهٔ جریمه' : 'منتظر نتیجهٔ هتل' }}
+                } @else if (row.status === 'PENDING' && (canWrite() || (row.booking.provider === 'hy' && canInspect()))) {
                 <div class="flex flex-wrap items-center gap-1">
                   @if (row.booking.provider === 'hy') {
                   @if (canInspect()) {

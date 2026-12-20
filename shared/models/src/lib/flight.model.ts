@@ -85,6 +85,8 @@ export interface FlightTicket {
   direction: string;
 }
 export interface FlightBookingReceipt {
+  cancelRequestedAt?: string | null;
+  cancelNote?: string | null;
   tickets: FlightTicket[];
   id: string;
   confirmationCode: string | null;
