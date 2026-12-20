@@ -4,19 +4,27 @@ import { resolve } from 'node:path';
 
 const root = resolve(process.env.APP_DIST || 'dist/apps/app/browser');
 const tabs = '[aria-label="روش ورود"]';
-for (const [width, height] of [
+for (const [width, height, origin = 'https://localhost'] of [
   [360, 800],
   [768, 1024],
+  [768, 1024, 'https://sanpai.ir'],
+  [768, 1024, 'https://www.sanpai.ir'],
   [1440, 1080],
 ]) {
-  test(`stable login anchors at ${width}x${height}`, async ({ page }) => {
+  test(`stable login anchors on ${origin} at ${width}x${height}`, async ({
+    page,
+  }) => {
+    const sealLoaded = origin === 'https://www.sanpai.ir';
     await page.setViewportSize({ width, height });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (
-        url.origin !== 'https://localhost' ||
-        url.pathname.startsWith('/api/')
-      )
+      if (sealLoaded && url.hostname === 'trustseal.enamad.ir') {
+        return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="65" height="160"/>',
+        });
+      }
+      if (url.origin !== origin || url.pathname.startsWith('/api/'))
         return route.abort();
       return route.fulfill({
         path: resolve(
@@ -25,7 +33,7 @@ for (const [width, height] of [
         ),
       });
     });
-    await page.goto('https://localhost/login');
+    await page.goto(origin + '/login');
     await expect(page.locator('#password-phone')).toBeVisible();
     await expect(page.locator('#sanpay-splash')).toBeHidden({ timeout: 10000 });
     await page.evaluate(() => document.fonts.ready);
@@ -47,12 +55,36 @@ for (const [width, height] of [
         document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
       );
     }, tabs + ' button');
+    // The production hostname enables the trust seal. Its offline fallback
+    // must fit alongside the store link without scrolling the tablet.
+    const production = sealLoaded || origin === 'https://sanpai.ir';
+    if (production) {
+      await expect(
+        page.locator('a[href="https://store.sanpai.ir/login"]'),
+      ).toBeVisible();
+      await expect(
+        page.locator(
+          sealLoaded
+            ? 'img[src^="https://trustseal.enamad.ir/"]'
+            : 'img[src="/brand/enamad-fallback-source.png"]',
+        ),
+      ).toBeVisible();
+    }
+    const checkTablet = async () => {
+      if (!production) return;
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollHeight),
+      ).toBeLessThanOrEqual(height);
+    };
+    await checkTablet();
     const baseline = await positions();
     for (const index of [1, 0, 1, 0]) {
       await page.locator(tabs).getByRole('button').nth(index).click();
       await expect(
         page.locator(index ? '#otp-national-code' : '#password-phone'),
       ).toBeVisible();
+      await checkTablet();
       expect(await positions()).toEqual(baseline);
       expect(
         await page.evaluate(
