@@ -19,6 +19,7 @@ for flavor in employee store; do
   alias="sanpay-$kind"
   prefix="$work/sanpay-$flavor"
   outputs=mobile/build/outputs
+  node check-launcher.mjs "$tools/aapt" "$outputs/apk/$flavor/release/mobile-$flavor-release-unsigned.apk"
   "$tools/zipalign" -P 16 -f 4 "$outputs/apk/$flavor/release/mobile-$flavor-release-unsigned.apk" "$work/$flavor.apk"
   "$tools/apksigner" sign --ks "$key.jks" --ks-key-alias "$alias" \
     --ks-pass env:SANPAY_PASSWORD --key-pass env:SANPAY_PASSWORD \
