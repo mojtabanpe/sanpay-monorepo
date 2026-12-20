@@ -235,7 +235,7 @@ for (const [app, title, file] of [
       assert.equal(banner().querySelector('strong').textContent, title);
       assert.equal(
         banner().querySelector('a').href,
-        'https://github.com/mojtabanpe/sanpay-monorepo/releases/download/android-v1.0.26/sanpay-' +
+        'https://github.com/mojtabanpe/sanpay-monorepo/releases/download/android-v1.0.28/sanpay-' +
           file +
           '.apk',
       );
