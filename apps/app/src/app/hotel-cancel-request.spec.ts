@@ -37,6 +37,7 @@ describe('hotel cancel request', () => {
     bookings: BookingReceipt[],
     requestCancel = vi.fn(),
     refreshBooking = vi.fn(),
+    decideCancel = vi.fn(),
   ) {
     const { TourismService, Page } = await loadMyBookings();
     TestBed.configureTestingModule({
@@ -48,6 +49,7 @@ describe('hotel cancel request', () => {
           useValue: {
             myBookings: () => of(bookings),
             refreshBooking,
+            decideCancel,
             requestCancel,
           },
         },
@@ -65,6 +67,34 @@ describe('hotel cancel request', () => {
   }
 
   afterEach(() => document.body.replaceChildren());
+
+  it('requires explicit consent even for a zero fee and sends the quote identifier', async () => {
+    const decide = vi.fn(() => of({ submitted: true }));
+    const createdAt = '2026-12-20T10:00:00Z';
+    const { root, button } = await render(
+      [
+        {
+          ...base,
+          status: 'CANCEL_REQUESTED',
+          cancelRequest: {
+            status: 'PENDING',
+            createdAt,
+            penalty: 0,
+            decidedAt: null,
+            refundAmount: null,
+            note: null,
+          },
+        },
+      ],
+      vi.fn(),
+      vi.fn(),
+      decide,
+    );
+    expect(decide).not.toHaveBeenCalled();
+    expect(button('انصراف از کنسلی', root)).toBeTruthy();
+    button('تأیید جریمه و کنسلی', root)!.click();
+    expect(decide).toHaveBeenCalledWith('b1', true, 0, createdAt);
+  });
 
   it('shows both tracking codes, checks pending on entry and blocks repeated clicks', async () => {
     const refresh = vi.fn(() => of({ changed: false, retryAfter: 60 }));

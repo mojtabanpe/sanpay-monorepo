@@ -38,6 +38,14 @@ export class FlightsController {
       publicOrigin: employeePublicOriginFromRequest(req),
     });
   }
+  @Post('bookings/:id/cancel-request')
+  cancelRequest(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body('note') note: unknown,
+  ) {
+    return this.flights.requestCancellation(employeeId(req), id, note ?? '');
+  }
   @Get('bookings') bookings(@Req() req: Request) {
     return this.flights.myBookings(employeeId(req));
   }

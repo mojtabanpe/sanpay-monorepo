@@ -80,6 +80,22 @@ export class FlightBookingsPage {
     }
   }
 
+  protected readonly requesting = signal(false);
+  protected readonly requestError = signal('');
+  protected async requestCancellation(id: string, note: string) {
+    if (this.requesting()) return;
+    this.requesting.set(true);
+    this.requestError.set('');
+    try {
+      await firstValueFrom(this.api.requestCancellation(id, note));
+      await this.load(false);
+    } catch {
+      this.requestError.set(id);
+    } finally {
+      this.requesting.set(false);
+    }
+  }
+
   protected async downloadTicket(booking: FlightBookingReceipt): Promise<void> {
     if (this.downloading()) return;
     this.downloading.set(booking.id);

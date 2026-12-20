@@ -126,6 +126,19 @@ export class TourismService {
   }
 
   /** درخواست کنسلی رزرو قطعی — پشتیبانی با هتل هماهنگ می‌کند */
+  decideCancel(
+    id: string,
+    accept: boolean,
+    penalty: number,
+    createdAt: string,
+  ) {
+    return this.http.post(`/api/tourism/bookings/${id}/cancel-decision`, {
+      accept,
+      penalty,
+      createdAt,
+    });
+  }
+
   requestCancel(bookingId: string): Observable<BookingCancelRequestInfo> {
     return this.http.post<BookingCancelRequestInfo>(
       `/api/tourism/bookings/${bookingId}/cancel-request`,

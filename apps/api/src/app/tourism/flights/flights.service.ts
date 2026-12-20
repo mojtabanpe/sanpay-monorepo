@@ -402,7 +402,9 @@ export class FlightsService {
           this.prisma,
           this.sms,
           booking.employeeId,
-          flightReviewSms({ referenceNo: booking.confirmationCode || booking.id }),
+          flightReviewSms({
+            referenceNo: booking.confirmationCode || booking.id,
+          }),
         );
       }
       this.logger.warn(`Flight reservation requires inquiry: ${booking.id}`);
@@ -518,7 +520,9 @@ export class FlightsService {
         where: {
           id,
           status:
-            nextStatus === 'REVIEW' ? 'PROCESSING' : { in: ['PROCESSING', 'REVIEW'] },
+            nextStatus === 'REVIEW'
+              ? 'PROCESSING'
+              : { in: ['PROCESSING', 'REVIEW'] },
         },
         data: { status: nextStatus },
       });
@@ -599,6 +603,24 @@ export class FlightsService {
       },
     });
   }
+  async requestCancellation(employeeId: string, id: string, note: unknown) {
+    if (typeof note !== 'string' || note.length > 300)
+      throw new BadRequestException('یادداشت نامعتبر است');
+    const result = await this.prisma.flightBooking.updateMany({
+      where: {
+        id,
+        employeeId,
+        status: 'CONFIRMED',
+        refunded: false,
+        cancelRequestedAt: null,
+      },
+      data: { cancelRequestedAt: new Date(), cancelNote: note.trim() || null },
+    });
+    if (!result.count)
+      throw new ConflictException('امکان ثبت درخواست وجود ندارد');
+    return { requested: true };
+  }
+
   async receipt(employeeId: string, id: string): Promise<FlightBookingReceipt> {
     const b = await this.prisma.flightBooking.findFirst({
       where: { id, employeeId },
@@ -609,6 +631,8 @@ export class FlightsService {
       tickets: b.tickets as unknown as FlightTicket[],
       id: b.id,
       confirmationCode: b.confirmationCode,
+      cancelRequestedAt: b.cancelRequestedAt?.toISOString() ?? null,
+      cancelNote: b.cancelNote,
       status: b.status as FlightBookingStatus,
       offer: b.quote.offer as unknown as FlightOffer,
       amount: Number(b.amount),

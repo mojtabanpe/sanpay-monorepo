@@ -422,6 +422,8 @@ export class AdminReportsService {
         return {
           id: booking.id,
           confirmationCode: booking.confirmationCode,
+          cancelRequestedAt: booking.cancelRequestedAt?.toISOString() ?? null,
+          cancelNote: booking.cancelNote,
           status: booking.status as FlightBookingStatus,
           origin: offer.departure.origin,
           destination: offer.departure.destination,

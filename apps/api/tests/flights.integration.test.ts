@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { UpgService } from '../src/app/upg/upg.service';
+import { TravelersService } from '../src/app/tourism/travelers.service';
+import { FlightBookingFulfiller } from '../src/app/tourism/flights/flight-booking.fulfiller';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -58,6 +61,7 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
   let createCalls = 0;
   let status = 'booked';
   const provider = {
+    airports: async () => [],
     assertConfigured: () => undefined,
     search: async () => [offer],
     create: async () => {
@@ -75,10 +79,16 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
       tickets: [],
     }),
   } as unknown as FlightProvider;
-  const service = new FlightsService(db, provider);
+  const upg = new UpgService(db, { available: false } as never);
+  const service = new FlightsService(
+    db,
+    provider,
+    upg,
+    new TravelersService(db),
+  );
+  new FlightBookingFulfiller(upg, service).onModuleInit();
   const input: FlightBookingInput = {
     quoteId: '',
-    allocationId,
     bookerFirstName: 'تست',
     bookerLastName: 'پرواز',
     mobile: '09121234567',
@@ -93,6 +103,15 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
         type: 'adult',
       },
     ],
+  };
+  const pay = async (quoteId: string) => {
+    const { intentId } = await service.book(employeeId, { ...input, quoteId });
+    await upg.pay(employeeId, intentId, [{ allocationId, amount: 1000 }]);
+    const intent = await db.paymentIntent.findUniqueOrThrow({
+      where: { id: intentId },
+    });
+    if (intent.status !== 'COMPLETED') throw new Error('Payment not completed');
+    return db.flightBooking.findUniqueOrThrow({ where: { quoteId } });
   };
   const quote = () =>
     db.flightQuote.create({
@@ -137,12 +156,23 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
       },
     });
     const [a, b] = await Promise.all([quote(), quote()]);
-    const results = await Promise.allSettled([
-      service.book(employeeId, { ...input, quoteId: a.id }),
-      service.book(employeeId, { ...input, quoteId: b.id }),
-    ]);
+    const results = await Promise.allSettled([pay(a.id), pay(b.id)]);
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
     assert.equal(createCalls, 1);
+    const flight = await db.flightBooking.findFirstOrThrow({
+      where: { employeeId, status: 'CONFIRMED' },
+    });
+    await assert.rejects(service.requestCancellation('another', flight.id, ''));
+    await service.requestCancellation(employeeId, flight.id, 'بررسی شود');
+    await assert.rejects(
+      service.requestCancellation(employeeId, flight.id, 'تکراری'),
+    );
+    const updated = await db.flightBooking.findUniqueOrThrow({
+      where: { id: flight.id },
+    });
+    assert.equal(updated.cancelNote, 'بررسی شود');
+    assert.equal(updated.status, 'CONFIRMED');
+    assert.ok(updated.cancelRequestedAt);
     assert.equal(
       (
         await db.walletAllocation.findUniqueOrThrow({
@@ -160,10 +190,7 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
       data: { cap: 5000n },
     });
     const c = await quote();
-    await Promise.allSettled([
-      service.book(employeeId, { ...input, quoteId: c.id }),
-      service.book(employeeId, { ...input, quoteId: c.id }),
-    ]);
+    await Promise.allSettled([pay(c.id), pay(c.id)]);
     assert.equal(createCalls, 2);
     assert.equal(await db.flightBooking.count({ where: { quoteId: c.id } }), 1);
     assert.equal(
@@ -176,10 +203,7 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
     );
     status = 'rejected';
     const d = await quote();
-    const rejected = await service.book(employeeId, {
-      ...input,
-      quoteId: d.id,
-    });
+    const rejected = await pay(d.id);
     assert.equal(rejected.refunded, true);
     await service.book(employeeId, { ...input, quoteId: d.id });
     assert.equal(
@@ -199,6 +223,8 @@ test('PostgreSQL: simultaneous bookings never overspend; rejection refunds once'
     await db.flightBooking.deleteMany({ where: { employeeId } });
     await db.flightQuote.deleteMany({ where: { employeeId } });
     await db.transaction.deleteMany({ where: { employeeId } });
+    await db.paymentIntent.deleteMany({ where: { employeeId } });
+    await db.traveler.deleteMany({ where: { employeeId } });
     await db.walletAllocation.deleteMany({ where: { id: allocationId } });
     await db.walletDefinition.deleteMany({ where: { id: definitionId } });
     await db.employee.deleteMany({ where: { id: employeeId } });

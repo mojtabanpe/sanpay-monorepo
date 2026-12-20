@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { egLive, matchesEg } from './eg-reservation';
+import { GrsClient } from './providers/eghamat24/grs.types';
+import { Injectable, Optional, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { HotelBooking } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -87,6 +89,7 @@ export class HotelyarStatusSync {
     private readonly prisma: PrismaService,
     private readonly gds: GdsClient,
     private readonly webhook: TourismWebhookService,
+    @Optional() private readonly grs?: GrsClient,
   ) {}
 
   private pendingCursor: string | null = null;
@@ -103,7 +106,9 @@ export class HotelyarStatusSync {
       if (!bookings.length && this.pendingCursor)
         bookings = await this.page(null, true);
       this.pendingCursor =
-        bookings.length === HOTELYAR_SYNC_BATCH ? bookings[bookings.length - 1].id : null;
+        bookings.length === HOTELYAR_SYNC_BATCH
+          ? bookings[bookings.length - 1].id
+          : null;
       for (const booking of bookings) {
         try {
           await this.checkPending(booking, mode === 'apply');
@@ -124,7 +129,7 @@ export class HotelyarStatusSync {
       where: {
         id,
         employeeId,
-        provider: 'hy',
+        provider: { in: ['hy', 'eg'] },
         status: 'PENDING',
         providerReserveId: { not: null },
         refundedAmount: null,
@@ -132,6 +137,8 @@ export class HotelyarStatusSync {
       },
     });
     if (!booking) return { changed: false, reload: true, retryAfter: 60 };
+    if (booking.provider === 'eg' && !egLive())
+      return { changed: false, unavailable: true, retryAfter: 60 };
     const outcome = await this.checkPending(booking, mode === 'apply');
     return {
       changed: outcome?.result === 'applied',
@@ -208,8 +215,13 @@ export class HotelyarStatusSync {
   ): Promise<HotelBooking[]> {
     return this.prisma.hotelBooking.findMany({
       where: {
-        provider: 'hy',
-        status: pendingOnly ? 'PENDING' : { in: [...OPEN_STATUSES] },
+        OR: [
+          {
+            provider: 'hy',
+            status: pendingOnly ? 'PENDING' : { in: [...OPEN_STATUSES] },
+          },
+          { provider: 'eg', status: 'PENDING', refundReviewRequired: false },
+        ],
         providerReserveId: { not: null },
         refundedAmount: null,
         checkin: { gte: new Date(Date.now() - LOOKBACK_MS) },
@@ -270,6 +282,44 @@ export class HotelyarStatusSync {
       refund: null,
       providerStatus: null,
     };
+    if (booking.provider === 'eg') {
+      const code = booking.providerReserveId;
+      if (
+        !this.grs ||
+        !egLive() ||
+        !code ||
+        booking.status !== 'PENDING' ||
+        booking.refundReviewRequired
+      )
+        return { ...base, result: 'no-change' };
+      const d = await this.grs.reserveDetails(code).catch(() => undefined);
+      if (!d) return { ...base, result: d === null ? 'not-found' : 'error' };
+      if (!matchesEg(booking, d)) return { ...base, result: 'mismatch' };
+      const rejected = ['rejected', 'overbooking'].includes(d.status);
+      if (!rejected && !['booked', 'definite'].includes(d.status))
+        return { ...base, result: 'no-change' };
+      const outcome: HotelyarSyncOutcome = {
+        ...base,
+        providerStatus: d.status,
+        result: 'would-apply',
+      };
+      if (!apply) return outcome;
+      const changed = rejected
+        ? await this.webhook.applyProviderCancel(
+            booking,
+            {
+              kind: 'refund',
+              refund: booking.amount,
+              reason: 'رد رزرو از سوی هتل',
+            },
+            'sync:reject',
+            { reservationId: code },
+            'REJECTED',
+            booking.amount,
+          )
+        : await this.webhook.confirmPending(booking);
+      return { ...outcome, result: changed ? 'applied' : 'duplicate' };
+    }
     const inspected = await this.inspect(booking);
     if (inspected.result === 'unsupported') {
       return { ...base, result: 'no-change' };

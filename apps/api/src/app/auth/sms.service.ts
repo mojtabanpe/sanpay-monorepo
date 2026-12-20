@@ -176,69 +176,114 @@ export class SmsService {
    */
   notifyPlainText(phone: string, messageText: string): void {
     const clean = sanitizeSmsText(messageText);
-    if (!phone?.trim() || !clean) return;
+    if (!phone?.trim() || !clean)
+      return this.logger.warn(
+        !clean ? 'SMS skipped: empty text' : 'SMS skipped: missing phone',
+      );
     this.sendPlainText(phone.trim(), clean).catch(() => undefined);
   }
 
   /**
-   * ارسال پیامک متن آزاد از طریق sms.ir v1/send/bulk با شماره خط پیش‌فرض 1000910100.
+   * ارسال اطلاع‌رسانی با قالب تأییدشده یا خط پیامک متن آزاد.
    */
   async sendPlainText(phone: string, messageText: string): Promise<void> {
     const clean = sanitizeSmsText(messageText);
     const mobile = phone?.trim();
-    if (!mobile || !clean) return;
-
-    const lineNumber = this.bulkLineNumber();
-    if (process.env.SMS_MODE === 'console') {
-      this.logger.warn(
-        `[development only] SMS bulk(${lineNumber}) to ${mobile}: ${clean}`,
+    if (!mobile || !clean)
+      return this.logger.warn(
+        !mobile ? 'SMS skipped: missing phone' : 'SMS skipped: empty text',
       );
+
+    if (process.env.SMS_MODE === 'console') {
+      this.logger.warn('SMS skipped: SMS_MODE=console');
       return;
     }
 
-    const apiKey = process.env.SMSIR_API_KEY;
+    const apiKey = process.env.SMSIR_API_KEY?.trim();
     if (!apiKey) {
-      this.logger.warn(
-        'SMSIR_API_KEY تنظیم نشده؛ پیامک اطلاع‌رسانی ارسال نشد',
-      );
+      this.logger.warn('SMSIR_API_KEY تنظیم نشده؛ پیامک اطلاع‌رسانی ارسال نشد');
       throw new ServiceUnavailableException('سرویس پیامک پیکربندی نشده است');
     }
 
-    try {
-      const response = await fetch(SMS_IR_BULK_URL, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'X-API-KEY': apiKey,
-        },
-        body: JSON.stringify({
-          lineNumber,
-          messageText: clean,
-          mobiles: [mobile],
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
+    const templateId = Number(process.env.SMSIR_NOTIFY_TEMPLATE_ID);
+    const name = process.env.SMSIR_NOTIFY_PARAM_NAME?.trim() || 'TEXT';
+    const routes =
+      Number.isSafeInteger(templateId) && templateId > 0
+        ? ['verify', 'bulk']
+        : ['bulk'];
+    for (const route of routes) {
+      const verify = route === 'verify';
+      const body = verify
+        ? { mobile, templateId, parameters: [{ name, value: clean }] }
+        : {
+            lineNumber: this.bulkLineNumber(),
+            messageText: clean,
+            mobiles: [mobile],
+          };
+      try {
+        const response = await fetch(
+          verify ? SMS_IR_VERIFY_URL : SMS_IR_BULK_URL,
+          {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              'X-API-KEY': apiKey,
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
 
-      const payload = (await response.json()) as SmsIrResponse;
-      if (!response.ok || payload.status !== SMS_IR_OK_STATUS) {
-        throw new Error(
-          `sms.ir bulk returned HTTP ${response.status} / status ${payload.status}: ${
-            payload.message ?? 'unknown error'
-          }`,
+        const payload = (await response
+          .json()
+          .catch(() => null)) as SmsIrResponse | null;
+        const status =
+          typeof payload?.status === 'number'
+            ? payload.status
+            : 'invalid-response';
+        const context = `HTTP=${response.status} status=${status}`;
+        if (!response.ok || status !== SMS_IR_OK_STATUS) {
+          this.logger.warn(`sms.ir ${route} rejected ${context}`);
+          // A timeout or unreadable response might represent an accepted message.
+          if (
+            verify &&
+            response.status < 500 &&
+            typeof status === 'number' &&
+            status !== SMS_IR_OK_STATUS
+          )
+            continue;
+          throw new ServiceUnavailableException('ارسال پیامک انجام نشد');
+        }
+        const data = payload?.data as {
+          messageId?: unknown;
+          packId?: unknown;
+          messageIds?: unknown;
+        } | null;
+        const id =
+          (Array.isArray(data?.messageIds) ? data.messageIds[0] : null) ??
+          data?.messageId ??
+          data?.packId;
+        const safeId =
+          (typeof id === 'string' || typeof id === 'number') &&
+          /^[a-zA-Z0-9-]{1,64}$/.test(String(id)) &&
+          !String(id).includes(apiKey) &&
+          !String(id).includes(mobile.slice(-10))
+            ? id
+            : 'unavailable';
+        this.logger.log(`sms.ir ${route} accepted ${context} id=${safeId}`);
+        return;
+      } catch (error) {
+        if (error instanceof ServiceUnavailableException) throw error;
+        this.logger.error(
+          error instanceof Error && error.name === 'TimeoutError'
+            ? `sms.ir ${route} timeout`
+            : `sms.ir ${route} network failure`,
+        );
+        throw new ServiceUnavailableException(
+          'ارسال پیامک انجام نشد؛ دوباره تلاش کنید',
         );
       }
-      this.logger.log(
-        `sms.ir accepted bulk SMS on line ${lineNumber}; delivery to the handset is not confirmed`,
-      );
-    } catch (error) {
-      this.logger.error(
-        'sms.ir bulk SMS failed',
-        error instanceof Error ? error.stack : undefined,
-      );
-      throw new ServiceUnavailableException(
-        'ارسال پیامک انجام نشد؛ دوباره تلاش کنید',
-      );
     }
   }
 
@@ -254,9 +299,7 @@ export class SmsService {
     );
 
     if (process.env.SMS_MODE === 'console') {
-      this.logger.warn(
-        `[development only] SMS test bulk(${lineNumber}) to ${mobile}: ${clean}`,
-      );
+      this.logger.warn('SMS test skipped: SMS_MODE=console');
       return {
         ok: true,
         mode: 'console',
@@ -331,7 +374,7 @@ export class SmsService {
       }
 
       this.logger.warn(
-        `sms.ir test bulk SMS rejected: HTTP ${response.status} / status ${providerStatus}: ${providerMessage}`,
+        `sms.ir test bulk SMS rejected: HTTP ${response.status} / status ${providerStatus}`,
       );
       return {
         ok: false,
@@ -346,10 +389,7 @@ export class SmsService {
       const reason = redact(
         error instanceof Error ? error.message : 'خطای ناشناخته در اتصال',
       );
-      this.logger.error(
-        'sms.ir test bulk SMS failed',
-        error instanceof Error ? error.stack : undefined,
-      );
+      this.logger.error('sms.ir test bulk SMS failed');
       return {
         ok: false,
         mode: 'smsir',
@@ -365,6 +405,10 @@ export class SmsService {
   private bulkLineNumber(): number {
     const raw = process.env.SMSIR_LINE_NUMBER?.trim();
     const parsed = raw ? Number(raw) : DEFAULT_SMS_IR_LINE_NUMBER;
+    if (!raw || !Number.isSafeInteger(parsed) || parsed <= 0)
+      this.logger.warn(
+        'SMSIR_LINE_NUMBER missing or invalid: using default line',
+      );
     return Number.isSafeInteger(parsed) && parsed > 0
       ? parsed
       : DEFAULT_SMS_IR_LINE_NUMBER;

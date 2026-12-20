@@ -117,12 +117,18 @@
           } }
           @if (booking.status === 'CANCEL_REQUESTED') {
             <p class="text-(--warn-fg) text-xs leading-5" role="status">
-              درخواست کنسلی ثبت شد. پشتیبانی با هتل هماهنگ می‌کند و نتیجه همین‌جا نمایش داده می‌شود.
+              درخواست کنسلی ثبت شد. برای مشاهدهٔ نتیجه صفحه را بازخوانی کنید.
             </p>
           }
+          @if (booking.status === 'CANCEL_REQUESTED' && booking.cancelRequest?.penalty != null) {
+            <p>جریمهٔ کنسلی {{ toman(booking.cancelRequest!.penalty!) }}</p>
+            <button type="button" hlmBtn variant="destructive" [disabled]="canceling()" (click)="decideCancel(booking,true)">تأیید جریمه و کنسلی</button>
+            <button type="button" hlmBtn variant="outline" [disabled]="canceling()" (click)="decideCancel(booking,false)">انصراف از کنسلی</button>
+          }
+          @if (decisionError() === booking.id) { <p role="alert">وضعیت یا مبلغ را دوباره بررسی کنید.</p> }
           @if (cancelVoided(booking)) {
             <p class="text-muted-foreground text-xs leading-5" role="status">
-              درخواست کنسلی باطل شد؛ هتل کنسلی را نپذیرفت و رزرو شما قطعی است.
+              درخواست کنسلی باطل شد و رزرو شما قطعی است.
               @if (booking.cancelRequest?.note; as note) { {{ note }} }
             </p>
           }
@@ -208,7 +214,7 @@
     <div hlmSheetHeader>
       <h2 hlmSheetTitle>مطمئنید؟</h2>
       <p hlmSheetDescription>
-        درخواست کنسلی رزرو {{ cancelTarget()?.hotelName }} ثبت می‌شود و پشتیبانی با هتل هماهنگ می‌کند.
+        درخواست کنسلی رزرو {{ cancelTarget()?.hotelName }} ثبت می‌شود. در صورت اعلام جریمه، آن را در همین صفحه بررسی کنید.
         اگر هتل بپذیرد، مبلغ برگشتی (پس از کسر جریمهٔ کنسلی هتل) به همان منبع پرداخت برمی‌گردد.
       </p>
     </div>

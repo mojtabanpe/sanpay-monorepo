@@ -357,6 +357,8 @@ export interface AdminBookingRow {
 }
 
 export interface AdminFlightBookingRow {
+  cancelRequestedAt?: string | null;
+  cancelNote?: string | null;
   id: string;
   confirmationCode: string | null;
   status: FlightBookingStatus;

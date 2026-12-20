@@ -173,13 +173,19 @@ export function notifyEmployeeSms(
   employeeId: string,
   messageText: string,
 ): void {
-  if (!sms || !employeeId || !prisma.employee?.findUnique) return;
+  if (!sms || !employeeId || !prisma.employee?.findUnique) {
+    console.warn('SMS skipped: missing service or employee lookup');
+    return;
+  }
   void prisma.employee
     .findUnique({ where: { id: employeeId }, select: { phone: true } })
     .then((employee) => {
       const phone = employee?.phone?.trim();
-      if (!phone) return;
+      if (!phone) {
+        console.warn('SMS skipped: missing employee phone');
+        return;
+      }
       sms.notifyPlainText(phone, messageText);
     })
-    .catch(() => undefined);
+    .catch(() => console.warn('SMS employee lookup or dispatch failed'));
 }
