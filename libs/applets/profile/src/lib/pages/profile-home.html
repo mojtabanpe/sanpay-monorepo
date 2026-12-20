@@ -211,8 +211,8 @@
   </section>
 
   <!-- خلاصهٔ اعتبار -->
-  <section hlmCard>
-    <div hlmCardContent class="flex flex-col gap-3 pt-6">
+  <section hlmCard class="sp-credit">
+    <div hlmCardContent class="flex flex-col gap-3">
       <h2 class="text-sm font-bold">وضعیت اعتبار</h2>
 
       @if (loading()) {
@@ -231,7 +231,7 @@
         </button>
       </div>
       } @else if (summary(); as info) {
-      <div class="bg-secondary/50 flex flex-col gap-1 rounded-md p-4">
+      <div class="sp-total">
         <span class="text-muted-foreground text-[0.65rem]"
           >جمع ماندهٔ کیف‌پول‌ها</span
         >
@@ -243,7 +243,7 @@
         </span>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
+      <div class="sp-stats">
         <div class="rounded-md border p-3 leading-tight">
           <p class="text-muted-foreground text-[0.65rem]">خرید این ماه</p>
           <p class="text-sm font-bold">{{ toman(info.spentThisMonth) }}</p>
@@ -255,7 +255,7 @@
       </div>
 
       @if (info.nextExpiry) {
-      <div class="flex items-center justify-between gap-2">
+      <div class="sp-expiry">
         <span class="text-muted-foreground text-xs">نزدیک‌ترین انقضا</span>
         <span hlmBadge variant="outline" class="text-[0.65rem]">
           {{ jalali(info.nextExpiry) }} @if (expiryDays() !== null &&

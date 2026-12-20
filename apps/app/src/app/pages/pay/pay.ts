@@ -71,6 +71,12 @@ export class PayPage implements OnDestroy {
   protected readonly canContinue = computed(
     () => this.amount() > 0 && !this.overLimit() && !this.busy(),
   );
+  /** سهم مبلغ واردشده از اعتبار قابل استفاده در این فروشگاه (۰ تا ۱). */
+  protected readonly creditUsed = computed(() => {
+    const available = this.checkout()?.totalAvailable ?? 0;
+    if (available <= 0) return 0;
+    return Math.min(Math.max(this.amount() / available, 0), 1);
+  });
 
   private readonly faNumber = new Intl.NumberFormat('fa-IR');
 

@@ -1,5 +1,14 @@
-import { Component, computed, inject, signal } from '@angular/core';
 import {
+  Component,
+  HostListener,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  NavigationEnd,
   Router,
   RouterLink,
   RouterLinkActive,
@@ -7,6 +16,7 @@ import {
 } from '@angular/router';
 import { HlmButtonImports } from '@sanpay/ui/button';
 import { AuthService } from '@sanpay/applets/auth';
+import { filter, map } from 'rxjs';
 
 @Component({
   selector: 'app-shell',
@@ -19,8 +29,42 @@ export class ShellComponent {
 
   protected readonly company = computed(() => this.auth.profile()?.company);
 
+  /** مسیر فعلی بعد از هر ناوبری؛ مبنای نشانگر تب و دکمهٔ بازگشت است. */
+  private readonly currentUrl = toSignal(
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
+
+  /**
+   * جای تبِ فعال در نوار پایین (۰ تا ۴، هم‌ترتیب با آیتم‌های نوار). دکمهٔ
+   * مرکزی QR تب نیست؛ در /qr و /upg مقدار ‎-1 است و نشانگر پنهان می‌شود.
+   */
+  protected readonly activeTabIndex = computed(() => {
+    const path = this.currentUrl().split(/[?#]/)[0];
+    if (path === '/' || path === '/home') return 0;
+    if (path.startsWith('/stores')) return 1;
+    if (path.startsWith('/tourism')) return 3;
+    if (path.startsWith('/profile')) return 4;
+    return -1;
+  });
+
+  protected readonly isHome = computed(() => this.activeTabIndex() === 0);
+
+  /** نوار بالا بعد از کمی اسکرول برجسته می‌شود تا از محتوای زیرش جدا شود. */
+  protected readonly scrolled = signal(false);
+
   constructor() {
     void this.auth.refreshProfile().catch(() => undefined);
+    afterNextRender(() => this.syncScrolled());
+  }
+
+  @HostListener('window:scroll')
+  protected syncScrolled(): void {
+    const next = window.scrollY > 8;
+    if (next !== this.scrolled()) this.scrolled.set(next);
   }
 
   protected readonly fullName = computed(() => {
