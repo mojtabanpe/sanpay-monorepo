@@ -7,7 +7,8 @@
 
   const ua = navigator.userAgent;
   if (/Android/i.test(ua)) {
-    const script = document.currentScript;
+    const apk = document.currentScript?.dataset.apk;
+    if (!apk) return;
     const standalone = matchMedia('(display-mode: standalone)');
     if (
       standalone.matches ||
@@ -27,7 +28,7 @@
     const banner = document.createElement('aside');
     banner.dir = 'rtl';
     banner.className = 'sp-android-install';
-    banner.setAttribute('aria-label', 'نصب اپ اندروید');
+    banner.setAttribute('aria-label', 'دانلود برنامهٔ اندروید');
     banner.innerHTML = `
       <div class="sp-install-row">
         <img src="/icon-192.png" width="40" height="40" alt="">
@@ -35,34 +36,16 @@
         <button type="button" class="sp-install-close" aria-label="بستن راهنمای نصب">×</button>
       </div>
       <div class="sp-install-actions">
-        <button type="button" class="sp-install-open">نصب اپ</button>
         <a rel="noreferrer">دانلود فایل <bdi>APK</bdi></a>
-      </div>
-      <p role="status" hidden>از منوی سه‌نقطهٔ مرورگر، «نصب برنامه» یا «افزودن به صفحهٔ اصلی» را انتخاب کنید.</p>`;
+      </div>`;
     banner.querySelector('strong').textContent = document.querySelector(
       'meta[name="apple-mobile-web-app-title"]',
     ).content;
-    const link = banner.querySelector('a');
-    if (script?.dataset.apk) link.href = script.dataset.apk;
-    else link.remove();
-
-    const help = banner.querySelector('p');
-    const install = banner.querySelector('.sp-install-open');
-    let pending;
-    function rememberPrompt(event) {
-      event.preventDefault();
-      pending = event;
-      help.hidden = true;
-    }
+    banner.querySelector('a').href = apk;
     function removeBanner() {
-      pending = null;
       banner.remove();
-      window.removeEventListener('beforeinstallprompt', rememberPrompt);
-      window.removeEventListener('appinstalled', removeBanner);
       standalone.removeEventListener?.('change', removeBanner);
     }
-    window.addEventListener('beforeinstallprompt', rememberPrompt);
-    window.addEventListener('appinstalled', removeBanner);
     standalone.addEventListener?.('change', removeBanner);
     banner.querySelector('.sp-install-close').addEventListener('click', () => {
       removeBanner();
@@ -70,23 +53,6 @@
         localStorage.setItem(key, '1');
       } catch {
         /* Closed for this page. */
-      }
-    });
-    install.addEventListener('click', async () => {
-      if (!pending) {
-        help.hidden = false;
-        return;
-      }
-      const prompt = pending;
-      pending = null;
-      install.disabled = true;
-      try {
-        await prompt.prompt();
-        if ((await prompt.userChoice)?.outcome === 'accepted') removeBanner();
-      } catch {
-        help.hidden = false;
-      } finally {
-        install.disabled = false;
       }
     });
     document.body.prepend(banner);

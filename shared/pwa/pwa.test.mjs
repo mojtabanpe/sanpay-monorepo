@@ -227,7 +227,7 @@ for (const [app, title, file] of [
   ['store', 'صنعت‌پی فروشگاه', 'store'],
 ]) {
   test(
-    app + ' Android banner uses correct APK, fallback and persistent close',
+    app + ' Android banner uses only the correct APK and persistent close',
     () => {
       const { window, doc, banner, run } = android(app);
       assert.ok(doc.querySelector('link[href="/install.css"]'));
@@ -239,9 +239,9 @@ for (const [app, title, file] of [
           file +
           '.apk',
       );
-      assert.ok(banner().querySelector('p').hidden);
-      banner().querySelector('.sp-install-open').click();
-      assert.equal(banner().querySelector('p').hidden, false);
+      assert.equal(banner().querySelectorAll('button').length, 1);
+      assert.equal(banner().querySelectorAll('a').length, 1);
+      assert.doesNotMatch(banner().textContent, /نصب اپ|سه‌نقطه|Add to Home Screen/);
       banner().querySelector('.sp-install-close').click();
       run();
       assert.equal(banner(), null);
@@ -268,24 +268,12 @@ for (const [app, title, file] of [
   );
 }
 
-test('Android install prompts once per event and hides on installation', async () => {
-  const { window, banner } = android('app', { path: '/login' });
-  let calls = 0;
-  const event = new window.Event('beforeinstallprompt', { cancelable: true });
-  event.prompt = async () => {
-    calls++;
-  };
-  event.userChoice = Promise.resolve({ outcome: 'dismissed' });
-  window.dispatchEvent(event);
-  assert.ok(event.defaultPrevented);
-  assert.equal(calls, 0);
-  const button = banner().querySelector('.sp-install-open');
-  button.click();
-  await new Promise((resolve) => setImmediate(resolve));
-  button.click();
-  assert.equal(calls, 1);
-  assert.equal(banner().querySelector('p').hidden, false);
-  window.dispatchEvent(new window.Event('appinstalled'));
+test('Android never requests browser installation and hides an empty banner', () => {
+  const { window, doc, banner, run } = android('app', { path: '/login' });
+  assert.doesNotMatch(publicFile('install.js'), /beforeinstallprompt|appinstalled/);
+  banner().remove();
+  doc.currentScript.removeAttribute('data-apk');
+  run();
   assert.equal(banner(), null);
   window.close();
 });

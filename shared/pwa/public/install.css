@@ -47,18 +47,10 @@
   font-weight: 600;
   gap: 4px;
 }
-.sp-install-open {
+.sp-install-actions a {
   background: #0e4c94;
   color: white;
-}
-.sp-install-actions a {
-  background: white;
-  color: #0e4c94;
   text-decoration: none;
-}
-.sp-android-install p {
-  margin-top: 10px;
-  font-size: 0.875rem;
 }
 .sp-android-install :focus-visible {
   outline: 3px solid #0e4c94;
