@@ -4,6 +4,10 @@
         android:label="@string/app_name" android:icon="@mipmap/launcher"
         android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements"/>
+        <!-- Browser Helper toggles this explicit shortcut target on every launch from API 25. -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:enabled="false" android:exported="false"
+            android:excludeFromRecents="true"/>
         <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
             android:exported="true" android:alwaysRetainTaskState="true">
             <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="https://${host}${entry}"/>
