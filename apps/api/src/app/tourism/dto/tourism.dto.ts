@@ -2,6 +2,8 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsDefined,
+  IsObject,
   IsBoolean,
   IsIn,
   IsInt,
@@ -54,6 +56,14 @@ export class SearchHotelsDto {
   @Min(1)
   @Max(10)
   capacity = 2;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(9)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(11, { each: true })
+  childAges?: number[];
 }
 
 export class HotelFiltersDto {
@@ -120,6 +130,14 @@ export class HotelPageDto {
   @Max(10)
   capacity = 2;
 
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(9)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(11, { each: true })
+  childAges?: number[];
+
   @ValidateNested()
   @Type(() => HotelFiltersDto)
   filters: HotelFiltersDto = new HotelFiltersDto();
@@ -146,24 +164,39 @@ const LATIN_NAME = /^[A-Za-z][A-Za-z '-]{0,69}$/;
 const PERSIAN_NAME =
   /^(?:(?![\u0660-\u0669\u06F0-\u06F9])[\u0600-\u06FF\u200c ])+$/;
 
-export class BookingGuestDto {
+export class HotelIdentityDto {
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9]{5,20}$/, { message: 'شماره گذرنامه معتبر نیست' })
+  passportNumber?: string;
+
+  @MaxLength(70)
   @IsString()
   @IsNotEmpty({ message: 'نام مسافر لازم است' })
   @Matches(PERSIAN_NAME, { message: 'نام را با حروف فارسی بنویسید' })
   firstName!: string;
 
+  @MaxLength(70)
   @IsString()
   @IsNotEmpty({ message: 'نام خانوادگی مسافر لازم است' })
   @Matches(PERSIAN_NAME, { message: 'نام خانوادگی را با حروف فارسی بنویسید' })
   lastName!: string;
 
-  @Matches(/^\d{10}$/, { message: 'کد ملی باید ۱۰ رقم باشد' })
+  @Matches(/^(?:\d{10})?$/, { message: 'کد ملی باید ۱۰ رقم باشد' })
   nationalCode!: string;
 
   @Matches(/^09\d{9}$/, { message: 'شمارهٔ موبایل معتبر نیست' })
   mobile!: string;
+}
 
-  /** فقط برای دفترچهٔ مسافران — به تأمین‌کننده فرستاده نمی‌شود */
+export class HotelCompanionDto extends HotelIdentityDto {
+  @IsInt()
+  @Min(0)
+  @Max(120)
+  age!: number;
+}
+
+export class BookingGuestDto extends HotelIdentityDto {
+  /** تاریخ تولد مسافر اصلی */
   @Matches(ISO_DATE, { message: 'تاریخ تولد باید به شکل YYYY-MM-DD باشد' })
   birthdate!: string;
   /** اختیاری — فقط دفترچهٔ مسافران (برای پرواز)؛ به تأمین‌کنندهٔ هتل نمی‌رود */
@@ -181,6 +214,33 @@ export class BookingGuestDto {
 }
 
 export class CreateBookingDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(9)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => HotelCompanionDto)
+  companions?: HotelCompanionDto[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  capacity?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(9)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(11, { each: true })
+  childAges?: number[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedAmount?: number;
+
   @IsString()
   @IsNotEmpty({ message: 'هتل انتخاب نشده است' })
   hotelId!: string;
@@ -198,6 +258,8 @@ export class CreateBookingDto {
   @Max(30)
   nights!: number;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => BookingGuestDto)
   guest!: BookingGuestDto;

@@ -15,6 +15,7 @@ import { HlmCardImports } from '@sanpay/ui/card';
 import { HlmSkeletonImports } from '@sanpay/ui/skeleton';
 import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { firstValueFrom, map } from 'rxjs';
+import { readParty, partyQuery } from './hotel-party';
 import { TourismService } from '../data-access/tourism.service';
 import { addDays, faNumber, jalaliLong, toman, today } from '../format';
 import { StayPicker, clampNights, validCheckin } from '../ui/stay-picker';
@@ -129,6 +130,7 @@ export class HotelDetailPage {
   private readonly stay = toSignal(
     this.route.queryParamMap.pipe(
       map((query) => ({
+        party: readParty(query),
         checkin: validCheckin(query.get('checkin'), addDays(today(), 1)),
         nights: clampNights(Number(query.get('nights') ?? 1)),
       })),
@@ -144,10 +146,16 @@ export class HotelDetailPage {
    * تازه ننشیند. جدا از اطلاعات هتل شکست می‌خورد و پیام جدا دارد.
    */
   protected readonly roomsResource = rxResource({
-    params: () => ({ checkin: this.checkin(), nights: this.nights() }),
+    params: () => this.stay(),
     stream: ({ params }) =>
       this.tourism
-        .availability(this.hotelId, params.checkin, params.nights)
+        .availability(
+          this.hotelId,
+          params.checkin,
+          params.nights,
+          params.party.adults + params.party.childAges.length,
+          params.party.childAges,
+        )
         .pipe(map(([availability]) => availability?.rooms ?? [])),
     defaultValue: [] as RoomOffer[],
   });
@@ -207,6 +215,7 @@ export class HotelDetailPage {
   protected selectRoom(room: RoomOffer): void {
     void this.router.navigate(['/tourism/book'], {
       queryParams: {
+        ...partyQuery(this.stay().party),
         hotelId: this.hotelId,
         roomId: room.roomId,
         checkin: this.checkin(),
@@ -217,7 +226,11 @@ export class HotelDetailPage {
 
   protected back(): void {
     void this.router.navigate(['/tourism'], {
-      queryParams: { checkin: this.checkin(), nights: this.nights() },
+      queryParams: {
+        ...partyQuery(this.stay().party),
+        checkin: this.checkin(),
+        nights: this.nights(),
+      },
     });
   }
 

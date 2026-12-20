@@ -30,6 +30,10 @@
     class="flex flex-col gap-4"
     (submit)="$event.preventDefault(); confirm()"
   >
+    <p class="text-sm font-bold">
+      مسافران یک اتاق · {{party.adults}} بزرگسال و {{party.childAges.length}}
+      کودک و نوزاد
+    </p>
     <!-- ─── کیف پول ─── -->
     <section hlmCard>
       <div hlmCardContent class="flex flex-col gap-3 pt-6">
@@ -157,18 +161,30 @@
               </hlm-field>
             </div>
             <p class="text-muted-foreground text-xs">
-              اختیاری — مثل گذرنامه، با حروف انگلیسی. برای رزرو پرواز همین
-              مسافر ذخیره می‌شود.
+              اختیاری — مثل گذرنامه، با حروف انگلیسی. برای رزرو پرواز همین مسافر
+              ذخیره می‌شود.
             </p>
           </div>
 
           <hlm-field>
-            <label hlmFieldLabel for="traveller-national-code">کد ملی</label>
+            @if(allowPassport){
+            <label class="text-xs"
+              ><input
+                type="checkbox"
+                [checked]="usePassport()"
+                (change)="usePassport.set($any($event.target).checked)"
+              />
+              استفاده از گذرنامه</label
+            >
+            }
+            <label hlmFieldLabel for="traveller-national-code"
+              >{{usePassport()?'شماره گذرنامه':'کد ملی'}}</label
+            >
             <input
               hlmInput
               id="traveller-national-code"
               type="text"
-              inputmode="numeric"
+              [attr.inputmode]="usePassport()?'text':'numeric'"
               dir="ltr"
               autocomplete="off"
               [formField]="travelerForm.nationalCode"
@@ -242,7 +258,77 @@
       </div>
     </section>
 
-    @if (error()) {
+    @for(person of companions();track $index;let i=$index){
+    <section hlmCard>
+      <div hlmCardContent class="grid grid-cols-2 gap-3 pt-5 text-sm">
+        <h2 class="col-span-2 font-bold">
+          مسافر {{i+2}} · {{i < party.adults -
+          1?'بزرگسال':person.age==='0'?'نوزاد زیر یک
+          سال':person.age==='1'?'نوزاد یک ساله':'کودک '+person.age+' ساله'}}
+        </h2>
+        <label
+          >نام<input
+            hlmInput
+            required
+            maxlength="70"
+            [value]="person.firstName"
+            (input)="changeGuest(i,'firstName',$any($event.target).value)"
+        /></label>
+        <label
+          >نام خانوادگی<input
+            hlmInput
+            required
+            maxlength="70"
+            [value]="person.lastName"
+            (input)="changeGuest(i,'lastName',$any($event.target).value)"
+        /></label>
+        @if(i < party.adults - 1){
+        <label
+          >سن در روز ورود<input
+            hlmInput
+            required
+            inputmode="numeric"
+            maxlength="3"
+            [value]="person.age"
+            (input)="changeGuest(i,'age',$any($event.target).value)"
+        /></label>
+        } @if(allowPassport){
+        <label class="self-center"
+          ><input
+            type="checkbox"
+            [checked]="person.passport"
+            (change)="changeGuest(i,'passport',$any($event.target).checked)"
+          />
+          استفاده از گذرنامه</label
+        >
+        }
+        <label
+          >{{person.passport?'شماره گذرنامه':'کد ملی'}}<input
+            hlmInput
+            required
+            dir="ltr"
+            maxlength="20"
+            [attr.inputmode]="person.passport?'text':'numeric'"
+            [value]="person.document"
+            (input)="changeGuest(i,'document',$any($event.target).value)"
+        /></label>
+        <label
+          >موبایل تماس<input
+            hlmInput
+            dir="ltr"
+            inputmode="tel"
+            maxlength="11"
+            [placeholder]="travelerModel().mobile"
+            [value]="person.mobile"
+            (input)="changeGuest(i,'mobile',$any($event.target).value)"
+        /></label>
+        <small class="col-span-2 text-muted-foreground"
+          >اگر موبایل را خالی بگذارید، از شماره مسافر اصلی استفاده
+          می‌شود.</small
+        >
+      </div>
+    </section>
+    } @if (error()) {
     <p
       role="alert"
       class="rounded-md bg-red-50 px-4 py-3 text-xs leading-relaxed text-red-700"
@@ -298,10 +384,10 @@
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         @if (travelerPickerOpen()) {
-          <tourism-traveler-book
-            [selectable]="true"
-            (selected)="selectPrevious($event)"
-          />
+        <tourism-traveler-book
+          [selectable]="true"
+          (selected)="selectPrevious($event)"
+        />
         }
       </div>
     </hlm-sheet-content>

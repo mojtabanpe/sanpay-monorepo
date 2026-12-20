@@ -29,6 +29,7 @@ import { HlmSwitchImports } from '@sanpay/ui/switch';
 import { HlmToggleGroupImports } from '@sanpay/ui/toggle-group';
 import { HlmInputGroupImports } from '@sanpay/ui/input-group';
 import { firstValueFrom } from 'rxjs';
+import { readParty, partyQuery } from './hotel-party';
 import { TourismService } from '../data-access/tourism.service';
 import { addDays, faNumber, today, toman } from '../format';
 import { StayPicker, clampNights, validCheckin } from '../ui/stay-picker';
@@ -128,6 +129,42 @@ export class HotelListPage {
    * یا refresh همان جست‌وجو را برگرداند، نه پیش‌فرض «فردا، یک شب» را.
    */
   /** رشتهٔ خالی = همهٔ شهرها */
+  protected readonly party = signal(readParty(this.query));
+  protected readonly partySize = computed(
+    () => this.party().adults + this.party().childAges.length,
+  );
+  protected readonly groups = [
+    { name: 'بزرگسال', min: 12 },
+    { name: 'کودک', min: 2 },
+    { name: 'نوزاد', min: 0 },
+  ];
+  protected groupCount(min: number) {
+    return min === 12
+      ? this.party().adults
+      : this.party().childAges.filter((a) => a < 2 === (min === 0)).length;
+  }
+  protected adjust(min: number, delta: number) {
+    if (
+      (delta > 0 && this.partySize() >= 10) ||
+      (delta < 0 && this.groupCount(min) <= (min === 12 ? 1 : 0))
+    )
+      return;
+    const { adults, childAges } = this.party();
+    const ages = [...childAges];
+    if (min === 12) this.party.set({ adults: adults + delta, childAges });
+    else {
+      if (delta > 0) ages.push(min);
+      else ages.splice(ages.map((a) => a < 2).lastIndexOf(min === 0), 1);
+      this.party.set({ adults, childAges: ages });
+    }
+  }
+  protected setAge(index: number, age: number) {
+    this.party.update((s) => ({
+      ...s,
+      childAges: s.childAges.map((a, i) => (i === index ? age : a)),
+    }));
+  }
+
   protected readonly cityId = signal(this.query.get('cityId') ?? '');
   protected readonly checkin = signal(
     validCheckin(this.query.get('checkin'), addDays(today(), 1)),
@@ -244,12 +281,14 @@ export class HotelListPage {
       this.checkin();
       this.nights();
       this.filters();
+      this.party();
       untracked(() => void this.load());
     });
     effect(() => {
       void this.router.navigate([], {
         relativeTo: this.route,
         queryParams: {
+          ...partyQuery(this.party()),
           cityId: this.cityId() || null,
           checkin: this.checkin(),
           nights: this.nights(),
@@ -271,7 +310,8 @@ export class HotelListPage {
         nights: this.nights(),
         // همان ظرفیتی که صفحهٔ هتل برای اتاق‌ها می‌پرسد، تا هتلی که اینجا
         // هست آنجا خالی درنیاید
-        capacity: 2,
+        capacity: this.partySize(),
+        childAges: this.party().childAges,
         filters: this.filters(),
         page,
         pageSize: HotelListPage.PAGE_SIZE,
@@ -332,7 +372,11 @@ export class HotelListPage {
   /** تاریخ و تعداد شب در query param می‌روند تا صفحهٔ هتل هم قابل اشتراک باشد */
   protected openHotel(hotel: HotelCard): void {
     void this.router.navigate(['/tourism/hotels', hotel.id], {
-      queryParams: { checkin: this.checkin(), nights: this.nights() },
+      queryParams: {
+        ...partyQuery(this.party()),
+        checkin: this.checkin(),
+        nights: this.nights(),
+      },
     });
   }
 

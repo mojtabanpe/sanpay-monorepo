@@ -48,6 +48,7 @@ export interface ProviderSearchParams {
   rate: number;
   /** تعداد نفرات هر اتاق */
   capacity: number;
+  childAges?: number[];
 }
 
 export interface ProviderGuest {
@@ -64,6 +65,7 @@ export interface ProviderReserveRequest {
   checkin: string;
   nights: number;
   guest: ProviderGuest;
+  passengers?: import('@sanpay/models').HotelCompanion[];
   /** شمارهٔ پیگیری داخلی ما — به‌عنوان externalId به تأمین‌کننده می‌رود */
   referenceNo: string;
 }

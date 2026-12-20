@@ -482,6 +482,7 @@ model HotelBooking {
   nights         Int
   guestName      String
   guestIdNo      String
+  passengers     Json?
   /// فیلدهای تفکیک‌شده برای انتخاب دوبارهٔ مسافر در رزروهای بعدی
   guestFirstName String?
   guestLastName  String?

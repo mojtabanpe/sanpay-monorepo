@@ -130,7 +130,8 @@ export class Eghamat24Provider extends HotelProvider {
         propertyId: null,
         checkIn: params.checkin,
         checkOut: checkout,
-        adultsCount: params.capacity,
+        adultsCount: params.capacity - (params.childAges?.length ?? 0),
+        children: params.childAges,
         star: params.rate,
       }),
       this.cityCards(cityId),
@@ -191,6 +192,8 @@ export class Eghamat24Provider extends HotelProvider {
       );
     }
 
+    const passengers = request.passengers ?? [];
+    const children = passengers.filter((g) => g.age < 12).map((g) => g.age);
     const details = await this.grs.reserve({
       property_id: propertyId,
       check_in: request.checkin,
@@ -207,14 +210,26 @@ export class Eghamat24Provider extends HotelProvider {
           rate_plan_id: ratePlanId,
           // داکیومنت: فعلاً باید ۱ باشد
           count: 1,
-          adult_count: 1,
-          children: [],
+          adult_count: Math.max(1, passengers.length - children.length),
+          children,
+          ...(passengers.length && {
+            guests: passengers.map((g) => ({
+              first_name: g.firstName,
+              last_name: g.lastName,
+              phone: g.mobile,
+              email: '',
+              national_code: g.nationalCode,
+              passport_number: g.passportNumber ?? '',
+              country_id: null,
+              city_id: null,
+            })),
+          }),
           guest_first_name: request.guest.firstName,
           guest_last_name: request.guest.lastName,
           guest_phone: request.guest.mobile,
           guest_email: '',
           guest_national_code: request.guest.nationalCode,
-          guest_passport_number: '',
+          guest_passport_number: passengers[0]?.passportNumber ?? '',
           guest_country_id: null,
           guest_city_id: null,
         },
