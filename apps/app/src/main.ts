@@ -1,6 +1,6 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { isDevMode } from '@angular/core';
-import { appConfig } from './app/app.config';
+import { appConfig, monitor } from './app/app.config';
 import { App } from './app/app';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter, firstValueFrom, take } from 'rxjs';
@@ -46,6 +46,6 @@ bootstrapApplication(App, appConfig)
     );
   })
   .catch((error) => {
-    console.error(error);
+    monitor.handleError(error);
     signalBoot('failed');
   });

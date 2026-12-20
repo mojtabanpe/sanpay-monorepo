@@ -1,3 +1,5 @@
+import { APP_FILTER } from '@nestjs/core';
+import { MonitorController, MonitorFilter, Reports } from '../monitor';
 import { AvatarsModule } from './avatars/avatars.module';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
@@ -29,7 +31,11 @@ import { UpgModule } from './upg/upg.module';
     AvatarsModule,
     UpgModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [AppController, MonitorController],
+  providers: [
+    AppService,
+    Reports,
+    { provide: APP_FILTER, useClass: MonitorFilter },
+  ],
 })
 export class AppModule {}

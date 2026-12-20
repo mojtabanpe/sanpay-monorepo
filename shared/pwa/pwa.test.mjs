@@ -188,7 +188,7 @@ test('registers the worker over HTTPS even when already installed', () => {
   assert.deepEqual(calls, [['/sw.js', 'none']]);
 });
 
-function android(app, { standalone = false, referrer, path = '/' } = {}) {
+function android(app, { native = false, standalone = false, referrer, path = '/' } = {}) {
   const root = process.env.PWA_DIST
     ? '../../dist/apps/' + app + '/browser/'
     : '../../apps/' + app + '/public/';
@@ -207,7 +207,7 @@ function android(app, { standalone = false, referrer, path = '/' } = {}) {
   const doc = window.document;
   window.matchMedia = () => ({ matches: standalone });
   Object.defineProperty(window.navigator, 'userAgent', {
-    value: 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36',
+    value: 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36' + (native ? ' SanpayNative/1.0.29' : ''),
   });
   Object.defineProperty(doc, 'currentScript', {
     value: doc.querySelector('script[src="/install.js"]'),
@@ -256,6 +256,7 @@ for (const [app, title, file] of [
     app + ' Android standalone, TWA and payment return hide the banner',
     () => {
       for (const options of [
+        { native: true },
         { standalone: true },
         { referrer: 'android-app://ir.sanpai.' + app + '/' },
         { path: '/upg/token/result' },

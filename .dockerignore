@@ -11,3 +11,6 @@ coverage
 graphify-out
 __screenshots__
 *.log
+
+.deploy
+native

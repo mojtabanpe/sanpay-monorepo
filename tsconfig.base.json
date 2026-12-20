@@ -14,6 +14,7 @@
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
     "paths": {
+      "@sanpay/monitor": ["./shared/monitor/src/index.ts"],
       "@sanpay/applets/wallet": ["./libs/applets/wallet/src/index.ts"],
       "@sanpay/applets/auth": ["./libs/applets/auth/src/index.ts"],
       "@sanpay/applets/profile": ["./libs/applets/profile/src/index.ts"],
