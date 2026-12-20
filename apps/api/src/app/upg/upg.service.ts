@@ -591,7 +591,7 @@ export class UpgService {
         this.prisma,
         this.sms,
         payment.employeeId,
-        lateGatewayWalletCreditSms({ amount: payment.amount }),
+        lateGatewayWalletCreditSms({ amount: payment.amount, purpose: intent.purpose }),
       );
     }
   }

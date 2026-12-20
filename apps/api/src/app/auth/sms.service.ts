@@ -24,7 +24,7 @@ export interface TestPlainTextSmsResult {
   httpStatus?: number | null;
 }
 
-import { sanitizeSmsText } from './status-sms';
+import { formatNotificationSms, sanitizeSmsText } from './status-sms';
 
 const SMS_IR_VERIFY_URL = 'https://api.sms.ir/v1/send/verify';
 const SMS_IR_BULK_URL = 'https://api.sms.ir/v1/send/bulk';
@@ -294,8 +294,8 @@ export class SmsService {
   async sendTestPlainText(phone: string): Promise<TestPlainTextSmsResult> {
     const mobile = phone?.trim();
     const lineNumber = this.bulkLineNumber();
-    const clean = sanitizeSmsText(
-      'صنعت‌پی: پیامک آزمایشی سامانه اطلاع‌رسانی با موفقیت ارسال شد.',
+    const clean = formatNotificationSms(
+      'پیامک آزمایشی سامانه اطلاع‌رسانی با موفقیت ارسال شد.',
     );
 
     if (process.env.SMS_MODE === 'console') {
