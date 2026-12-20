@@ -2,7 +2,11 @@
 <div class="mx-auto flex min-h-dvh w-full max-w-[550px] flex-col">
   <!-- هدر — لایهٔ کارکردی شناور: متریالِ نیمه‌شفاف (--bar-material) تا محتوا
        زیرش دیده شود، با خط hairline برای لبه. -->
-  <header data-slot="app-bar" class="sticky top-0 z-40 border-b">
+  <header
+    data-slot="app-bar"
+    class="sticky top-0 z-40 border-b"
+    [class.is-scrolled]="scrolled()"
+  >
     <div
       class="flex min-h-16 items-center justify-between gap-3 px-4 py-2"
       dir="rtl"
@@ -36,7 +40,8 @@
         class="h-10 w-10 shrink-0 object-contain"
       />
     </div>
-    <div class="flex items-center justify-between px-4 pb-2">
+    <div class="flex items-center justify-end gap-1 px-3 pb-2">
+      @if (!isHome()) {
       <button
         hlmBtn
         variant="ghost"
@@ -46,6 +51,7 @@
       >
         بازگشت
       </button>
+      }
       <button
         hlmBtn
         variant="ghost"
@@ -63,14 +69,24 @@
     <p class="text-destructive px-4 text-sm" role="status">خروج انجام نشد؛ دوباره تلاش کنید.</p>
   }
   <!-- محتوای صفحه — فاصلهٔ پایین به اندازهٔ کپسول ناوبری + ناحیهٔ امن iOS -->
-  <main class="flex-1 pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
+  <main class="sp-body flex-1 pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
     <router-outlet />
   </main>
 
   <!-- ناوبری پایین — نوار زبانه‌ای شناور به سبک iOS: کپسولی از متریال
        نیمه‌شفاف با فاصله از لبه‌ها، که محتوا زیرش اسکرول می‌شود. -->
   <nav data-slot="tab-bar" aria-label="ناوبری اصلی">
-    <div class="flex h-16 items-center">
+    <div class="relative flex h-16 items-center">
+      <!-- قرصِ شناورِ تبِ فعال؛ با تغییر تب بین جای‌ها می‌لغزد (styles.css) -->
+      <span
+        data-slot="tab-indicator"
+        aria-hidden="true"
+        [attr.data-visible]="activeTabIndex() >= 0"
+        [style.--tab-index]="activeTabIndex() < 0 ? 0 : activeTabIndex()"
+      >
+        <span data-slot="tab-indicator-pill"></span>
+      </span>
+
       <!-- خانه -->
       <a
         routerLink="/home"
@@ -129,8 +145,10 @@
         <a
           routerLink="/qr"
           data-slot="tab-bar-action"
-          class="flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform active:scale-[0.96]"
-          aria-label="تولید کد خرید"
+          class="focus-visible:ring-ring flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground active:scale-[0.94] focus-visible:ring-2 focus-visible:ring-offset-2"
+          aria-label="پرداخت با کد فروشگاه"
+          routerLinkActive="sp-paying"
+          ariaCurrentWhenActive="page"
         >
           <svg
             class="size-6"

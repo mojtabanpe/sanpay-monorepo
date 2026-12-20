@@ -41,6 +41,17 @@ html {
   backdrop-filter: blur(var(--glass-blur)) saturate(160%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
   padding-top: env(safe-area-inset-top);
+  transition: background-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+/*
+ * بعد از کمی اسکرول، نوار کمی مات‌تر می‌شود و سایهٔ لبه می‌گیرد تا محتوایی
+ * که از زیرش رد می‌شود، با نوار قاطی نشود. ارتفاع و چیدمان دست نمی‌خورد.
+ */
+[data-slot='app-bar'].is-scrolled {
+  background-color: color-mix(in oklab, var(--card) 92%, transparent);
+  box-shadow: var(--elev-2);
 }
 
 /*
@@ -66,10 +77,19 @@ html {
 /* تنها اقدامِ اصلیِ نوار: پرِ رنگِ برند، بدون هالهٔ رنگی. */
 [data-slot='tab-bar-action'] {
   box-shadow: var(--elev-1);
+  transition: scale var(--dur-base) var(--ease-spring),
+    background-color var(--dur-fast) ease;
+}
+
+/* لمس: سریع فرو می‌رود؛ رها که شد، با فنر برمی‌گردد. */
+[data-slot='tab-bar-action']:active {
+  transition-duration: 90ms;
+  transition-timing-function: ease-out;
 }
 
 @media (prefers-reduced-transparency: reduce) {
   [data-slot='app-bar'],
+  [data-slot='app-bar'].is-scrolled,
   [data-slot='tab-bar'] {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -92,10 +112,10 @@ html {
   block-size: 1.75rem;
   inline-size: 2.75rem;
   border-radius: 999px;
-  transition: background-color 150ms ease, color 150ms ease, scale 120ms ease;
+  transition: color 150ms ease, scale 120ms ease;
 }
 
-/* لمس: آیکن کمی فرو می‌رود. تبِ تازه فعال‌شده: قرص یک بار «پاپ» می‌کند. */
+/* لمس: آیکن کمی فرو می‌رود. تبِ تازه فعال‌شده: آیکن یک بار «پاپ» می‌کند. */
 [data-slot='tab']:active [data-slot='tab-icon'] {
   scale: 0.9;
 }
@@ -106,8 +126,50 @@ html {
 }
 
 [data-slot='tab'].is-active [data-slot='tab-icon'] {
-  background-color: var(--brand-soft);
   animation: sanpay-pop var(--dur-base) var(--ease-spring);
+}
+
+/*
+ * ── نشانگر لغزندهٔ تبِ فعال ───────────────────────────────────────────
+ * یک قرصِ واحد که پشتِ آیکنِ تبِ فعال می‌نشیند و با عوض‌شدن تب، به‌جای
+ * پرشِ پس‌زمینه از تبی به تب دیگر، با فنر به جای تازه می‌لغزد. هر پنج
+ * خانهٔ نوار هم‌عرض‌اند (flex-1)، پس جای هر تب کسری از عرض نوار است.
+ * در RTL خانهٔ اول سمت راست است و `inset-inline-start: 0` همان لبه؛
+ * هر خانهٔ بعدی یک عرضِ قرص به چپ می‌رود (`translate` منفی).
+ * روی /qr و /upg هیچ تبی فعال نیست، پس نشانگر جمع می‌شود و پنهان می‌ماند.
+ */
+[data-slot='tab'] {
+  position: relative;
+  z-index: 1;
+}
+
+[data-slot='tab-indicator'] {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20%;
+  block-size: 1.75rem;
+  pointer-events: none;
+  translate: calc(var(--tab-index, 0) * -100%) 0;
+  transition: translate var(--dur-base) var(--ease-spring),
+    opacity var(--dur-fast) ease, scale var(--dur-base) var(--ease-spring);
+}
+
+[data-slot='tab-indicator'][data-visible='false'] {
+  opacity: 0;
+  scale: 0.6;
+}
+
+[data-slot='tab-indicator-pill'] {
+  display: block;
+  block-size: 100%;
+  inline-size: 2.75rem;
+  border-radius: 999px;
+  background-color: var(--brand-soft);
 }
 
 @keyframes sanpay-pop {
@@ -221,8 +283,53 @@ html {
   top: 0;
   height: 2px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #fff, transparent);
+  background: linear-gradient(90deg, transparent, #fff 50%, transparent);
+  box-shadow: 0 0 12px 1px color-mix(in oklab, var(--brand) 65%, transparent);
   animation: sanpay-scan 2.2s ease-in-out infinite alternate;
+}
+
+/*
+ * گوشه‌های کادر هدف: چهار براکتِ روشن با ته‌رنگ برند. خطِ کاملِ دور کادر
+ * کم‌رنگ می‌ماند و براکت‌ها مرکز دید را می‌سازند — بدون شلوغی.
+ */
+[data-slot='scan-corner'] {
+  position: absolute;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border: 0 solid color-mix(in oklab, var(--brand) 22%, white);
+  pointer-events: none;
+}
+
+[data-slot='scan-corner'][data-corner='tr'] {
+  top: -2px;
+  right: -2px;
+  border-top-width: 4px;
+  border-right-width: 4px;
+  border-top-right-radius: 1rem;
+}
+
+[data-slot='scan-corner'][data-corner='tl'] {
+  top: -2px;
+  left: -2px;
+  border-top-width: 4px;
+  border-left-width: 4px;
+  border-top-left-radius: 1rem;
+}
+
+[data-slot='scan-corner'][data-corner='br'] {
+  bottom: -2px;
+  right: -2px;
+  border-bottom-width: 4px;
+  border-right-width: 4px;
+  border-bottom-right-radius: 1rem;
+}
+
+[data-slot='scan-corner'][data-corner='bl'] {
+  bottom: -2px;
+  left: -2px;
+  border-bottom-width: 4px;
+  border-left-width: 4px;
+  border-bottom-left-radius: 1rem;
 }
 
 @keyframes sanpay-scan {
@@ -293,13 +400,124 @@ html {
   }
 }
 
+/* ── صفحهٔ خانه ─────────────────────────────────────────────────────── */
+
+/*
+ * نشانگر بخش در کنترل بخش‌ها (فروشنده‌ها / سوابق خرید): یک قرصِ سفید که
+ * با عوض‌شدن بخش، با فنر زیر دکمهٔ تازه می‌لغزد. دو ستون هم‌عرض با فاصلهٔ
+ * ۰٫۲۵rem و حاشیهٔ ۰٫۲۵rem؛ عرض قرص = عرض یک ستون، و جابه‌جایی به ستون
+ * دوم = عرض قرص + فاصله. در RTL ستون اول سمت راست است، پس منفی.
+ */
+[data-slot='segmented-thumb'] {
+  position: absolute;
+  inset-block: 0.25rem;
+  inset-inline-start: 0.25rem;
+  inline-size: calc((100% - 0.75rem) / 2);
+  border-radius: 0.5rem;
+  background-color: var(--background);
+  box-shadow: var(--elev-1);
+  translate: calc(var(--seg, 0) * -1 * (100% + 0.25rem)) 0;
+  transition: translate var(--dur-base) var(--ease-spring);
+}
+
+/*
+ * نقطهٔ انتخاب کیف پول: قرصِ ثابت که با scale کشیده می‌شود — فقط
+ * transform، بدون تغییر عرض. کشیده‌شدن با فنر کمی از حد می‌گذرد.
+ */
+[data-slot='wallet-dot'] {
+  scale: 0.25 1;
+  opacity: 0.4;
+  transition: scale var(--dur-base) var(--ease-spring),
+    opacity var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+[data-slot='wallet-dot'].is-active {
+  scale: 1 1;
+  opacity: 1;
+}
+
+/* ── صفحهٔ پرداخت ───────────────────────────────────────────────────── */
+
+/* ورود هر گام (اسکن / مبلغ) با کمی بالا آمدن و محو‌شدن. */
+.sanpay-step {
+  animation: sanpay-step var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes sanpay-step {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+/* چرخکِ دکمه‌های در حال انجام کار؛ کنار متنِ وضعیت می‌نشیند. */
+[data-slot='btn-spinner'] {
+  display: inline-block;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  animation: sanpay-spin 700ms linear infinite;
+}
+
+@keyframes sanpay-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ورودی مبلغ: عدد درشت‌تر و خلوت‌تر، کادر بلندتر تا عدد اصلیِ کارت باشد. */
+[data-pay-amount] [data-slot='input-group'] {
+  min-block-size: 3.5rem;
+}
+
+[data-pay-amount] [data-slot='input-group-control'] {
+  block-size: 3.5rem;
+  padding-inline: 0.875rem;
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+
+/*
+ * نوار مصرف اعتبار: نشان می‌دهد چه بخشی از اعتبار قابل استفاده در این
+ * فروشگاه را وارد کرده‌اید. فقط transform عوض می‌شود؛ در RTL از راست پر
+ * می‌شود و از سقف که رد شود، رنگ هشدار می‌گیرد.
+ */
+[data-slot='amount-meter'] {
+  block-size: 100%;
+  border-radius: 999px;
+  background-color: var(--brand);
+  transform-origin: right;
+  transition: transform 240ms var(--ease-out), background-color 180ms ease;
+}
+
+[data-slot='amount-meter'].is-over {
+  background-color: var(--warn-fg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot='tab'].is-active [data-slot='tab-icon'],
   [data-slot='scan-line'],
   [data-slot='scan-frame'],
   [data-slot='success-badge'],
-  [data-slot='live-dot']::after {
+  [data-slot='live-dot']::after,
+  .sanpay-step {
     animation: none;
+  }
+
+  [data-slot='btn-spinner'] {
+    animation: none;
+    display: none;
+  }
+
+  [data-slot='tab-indicator'],
+  [data-slot='segmented-thumb'],
+  [data-slot='wallet-dot'],
+  [data-slot='amount-meter'],
+  [data-slot='app-bar'],
+  [data-slot='tab-bar-action'] {
+    transition: none;
   }
 
   [data-slot='success-badge'] polyline {
@@ -326,4 +544,315 @@ html {
     max-width: 550px;
     margin-inline: auto;
   }
+}
+
+/* Sanpay — wallet, checkout and navigation */
+:root {
+  --sp-night: #091c40;
+  --sp-blue: #124ec4;
+  --sp-sky: #89ecff;
+  --sp-white: #fff;
+  --sp-line: rgb(255 255 255 / 24%);
+  --sp-frost: rgb(255 255 255 / 13%);
+  --sp-shadow: 0 12px 28px -12px rgb(3 23 68 / 48%);
+  --sp-radius: 1.5rem;
+  --sp-number: clamp(1.25rem, 6vw, 2rem);
+  --sp-fast: 180ms;
+  --sp-settle: 280ms;
+}
+.sp-body { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+.sp-home > header { padding-inline: 0; }
+.sp-home h1, .sp-pay h1 { font-size: 1.5rem; line-height: 1.5; }
+.sp-home h2 { font-size: 1rem; }
+.sp-summary {
+  margin-block-start: 1rem;
+  padding: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  justify-content: space-between;
+  align-items: center;
+  background: color-mix(in srgb,var(--brand) 8%,var(--background));
+  border: 1px solid color-mix(in srgb,var(--brand) 20%,transparent);
+  border-radius: 1.25rem;
+  container-type: inline-size;
+}
+.sp-summary p:first-child { color: var(--foreground); font-size: .875rem; }
+.sp-summary p:last-child { color: var(--foreground); font-size: min(var(--sp-number),8cqi); }
+.sp-count {
+  padding: .5rem .75rem;
+  background: var(--sp-blue);
+  color: var(--sp-white);
+  border-radius: 2rem;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+.sp-deck {
+  padding: .25rem 5% 1.25rem;
+  scroll-padding-inline: 5%;
+}
+.sp-deck:has(> :only-child) { padding-inline: 0; }
+.sp-deck [data-slot='wallet-slide'] {
+  flex-basis: 100%;
+  min-width: 0;
+  scale: 1;
+  opacity: 1;
+  container-type: inline-size;
+}
+.sp-deck [data-slot='wallet-card'] {
+  --sp-light: #2265dd;
+  isolation: isolate;
+  height: 100%;
+  border-radius: var(--sp-radius);
+  background: radial-gradient(ellipse at 4% 0%,var(--sp-light),transparent 74%),
+    linear-gradient(125deg,#113975,var(--sp-night) 85%);
+  box-shadow: var(--sp-shadow);
+  padding: clamp(1rem, 6cqi, 1.5rem);
+}
+.sp-deck [data-slot='wallet-slide']:nth-child(even) [data-slot='wallet-card'] {
+  --sp-light: #006c84;
+}
+.sp-deck [data-slot='wallet-card']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--sp-line), inset 0 2px var(--sp-frost);
+}
+.sp-deck [data-slot='wallet-scrim'] {
+  background: linear-gradient(110deg, rgb(5 22 51 / 64%),rgb(5 22 51 / 88%));
+}
+.sp-weave {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 80%;
+  color: var(--sp-sky);
+  opacity: .16;
+  mask-image: linear-gradient(to right,black,transparent 85%);
+  pointer-events: none;
+}
+[data-art] .sp-weave { display: none; }
+.sp-deck [data-slot='wallet-card'] > div.flex.items-start > span {
+  background: rgb(0 16 48 / 38%);
+  border: 1px solid var(--sp-line);
+  padding: .375rem .625rem;
+  font-size: .75rem;
+  color: var(--sp-white);
+  backdrop-filter: blur(12px);
+}
+.sp-deck .sp-balance { font-size: min(var(--sp-number),6.8cqi); line-height: 1.5; }
+.sp-deck [role='progressbar'] { height: .5rem; }
+.sp-deck [role='progressbar'] > div { box-shadow: inset 0 0 0 1px var(--sp-line); }
+.sp-home [role='tablist'] { border-radius: 1rem; background: var(--muted); }
+.sp-home [role='tab'] { min-height: 2.75rem; }
+.sp-home [role='tab'][aria-selected='true'] { color: var(--sp-white); }
+.sp-home [data-slot='segmented-thumb'] { background: var(--sp-blue); border-radius: .75rem; }
+
+nav[data-slot='tab-bar'] {
+  background: rgb(8 26 57 / 96%);
+  color: var(--sp-white);
+  box-shadow: var(--sp-shadow);
+  border-color: var(--sp-line);
+  border-radius: var(--sp-radius);
+}
+nav[data-slot='tab-bar'] > div { height: 4.5rem; }
+nav[data-slot='tab-bar'] [data-slot='tab'] {
+  color: #ccdaef;
+  min-height: 3.5rem;
+  font-size: .75rem;
+}
+nav[data-slot='tab-bar'] [data-slot='tab'].is-active { color: var(--sp-white); }
+nav [data-slot='tab-indicator'] { block-size: 3.5rem; }
+nav [data-slot='tab-indicator-pill'] {
+  inline-size: min(94%,5rem);
+  border-radius: 1rem;
+  background: var(--sp-frost);
+  border: 1px solid var(--sp-line);
+}
+nav [data-slot='tab-bar-action'] {
+  background: var(--sp-sky);
+  color: var(--sp-night);
+  width: min(3.5rem,94%);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 1.125rem;
+  box-shadow: 0 0 0 4px var(--sp-frost);
+}
+nav [data-slot='tab-bar-action'].sp-paying { outline: 2px solid white; outline-offset: 3px; }
+nav[data-slot='tab-bar'] a:focus-visible { outline: 2px solid var(--sp-sky); outline-offset: 2px; }
+.sp-home :focus-visible,.sp-pay :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.sp-steps {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.sp-steps li { padding-block: .75rem; border-bottom: 4px solid var(--muted); }
+.sp-steps [aria-current] { border-color: var(--brand); font-weight: 800; }
+.sp-pay .sp-camera {
+  background: radial-gradient(ellipse at top,#163e75,var(--sp-night));
+  border-radius: var(--sp-radius);
+  box-shadow: var(--sp-shadow);
+}
+.sp-camera [data-slot='scan-frame'] { animation: none; border-color: var(--sp-line); }
+.sp-camera [data-slot='scan-corner'] { border-color: var(--sp-sky); }
+.sp-camera [data-slot='scan-line'] {
+  background: linear-gradient(90deg,transparent,var(--sp-sky) 14%,white,var(--sp-sky) 86%,transparent);
+}
+.sp-pay .sp-panel {
+  border-radius: var(--sp-radius);
+  border-color: var(--hairline);
+  box-shadow: var(--elev-1);
+}
+.sp-pay p { font-size: .9375rem; line-height: 1.7; }
+.sp-pay button { min-height: 2.75rem; }
+.sp-pay button.w-full { min-height: 3.25rem; border-radius: 1rem; font-size: 1rem; }
+.sp-pay [data-pay-amount] { container-type: inline-size; }
+.sp-pay [data-pay-amount] [data-slot='input-group'] {
+  width: 100%;
+  border-radius: 1rem;
+  background: color-mix(in srgb,var(--brand) 7%,var(--background));
+  min-height: 4.5rem;
+}
+.sp-pay #amount { font-size: clamp(1.25rem,8cqi,2rem); min-width: 0; height: 4rem; }
+.sp-pay [data-pay-amount] button { border-radius: 2rem; padding-inline: 1rem; }
+@media (prefers-reduced-transparency: reduce) {
+  nav[data-slot='tab-bar'] { background: var(--sp-night); }
+  .sp-deck [data-slot='wallet-card'] > div.flex.items-start > span { backdrop-filter:none; background:var(--sp-night); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sp-deck [data-slot='wallet-card'] {
+    transition: rotate var(--sp-settle) var(--ease-spring), scale var(--sp-settle) var(--ease-spring);
+  }
+  .sp-deck [data-slot='wallet-slide'] { perspective: 48rem; }
+  .sp-deck [data-active='false'] [data-slot='wallet-card'] { rotate: y 14deg; scale: .96; }
+  .sp-deck .sp-before[data-active='false'] [data-slot='wallet-card'] { rotate: y -14deg; }
+  .sp-pay .sanpay-step { animation: sp-checkout var(--sp-settle) var(--ease-out) both; }
+  .sp-home { animation: sp-enter var(--sp-settle) var(--ease-out) both; }
+  .sp-pay button { transition: transform var(--sp-fast) var(--ease-out); }
+  .sp-pay button:active:enabled { transform: scale(.97); }
+}
+@keyframes sp-checkout {
+  from { opacity: 0; transform: translateX(-1rem); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes sp-enter {
+  from { opacity: 0; transform: translateY(.75rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-home *, .sp-pay *, nav[data-slot='tab-bar'] * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Profile credit and card refunds */
+.sp-body :is(.sp-credit,.sp-refund) {
+  padding: 0;
+  border-radius: var(--sp-radius);
+  box-shadow: 0 4px 16px -8px rgb(9 28 64 / 20%);
+  container-type: inline-size;
+}
+.sp-body :is(.sp-credit,.sp-refund) > div {
+  padding: 1.25rem;
+  gap: 1rem;
+}
+.sp-body :is(.sp-credit,.sp-refund) h2 { font-size: 1.125rem; line-height: 1.5; }
+.sp-credit .sp-total {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  padding: 1.25rem;
+  border-radius: 1.125rem;
+  color: var(--sp-white);
+  background: radial-gradient(ellipse at 0 0,var(--sp-blue),transparent 74%),var(--sp-night);
+  box-shadow: var(--sp-shadow);
+}
+.sp-credit .sp-total > span { color: inherit; font-size: .875rem; }
+.sp-credit .sp-total > span:nth-child(2) {
+  font-size: clamp(1.125rem,5.6cqi,1.875rem);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sp-credit .sp-total > span:last-child {
+  background: var(--sp-frost);
+  border: 1px solid var(--sp-line);
+  border-radius: 2rem;
+  padding: .25rem .75rem;
+}
+.sp-credit .sp-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  gap: .75rem;
+}
+.sp-stats > div {
+  background: color-mix(in srgb,var(--brand) 6%,var(--background));
+  border: none;
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.sp-stats p:first-child,.sp-expiry > span:first-child,.sp-refund p {
+  font-size: .875rem;
+  line-height: 1.65;
+}
+.sp-stats p:last-child { font-size: 1rem; margin-top: .5rem; white-space: nowrap; }
+.sp-expiry,.sp-refund-head,.sp-refund li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+}
+.sp-expiry > span:last-child,.sp-refund li > span {
+  padding: .375rem .625rem;
+  border-radius: 2rem;
+  font-size: .8125rem;
+  line-height: 1.5;
+  white-space: normal;
+}
+.sp-expiry > span:last-child { background: var(--muted); }
+.sp-refund-head > div { flex: 1 1 14rem; }
+.sp-refund-head > span {
+  font-size: clamp(1.125rem,5cqi,1.5rem);
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.sp-refund .sp-return {
+  background: var(--sp-blue);
+  color: var(--sp-white);
+  border: none;
+  min-height: 3rem;
+  border-radius: 1rem;
+  font-size: 1rem;
+}
+.sp-return:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+@media (hover:hover) {
+  .sp-refund .sp-return:hover { background: var(--sp-night); color: var(--sp-white); }
+}
+.sp-refund h3 { font-size: .9375rem; font-weight: 700; }
+.sp-refund ul { gap: 0; padding: 0; }
+.sp-refund li { padding-block: .875rem; }
+.sp-refund li + li { border-top: 1px solid var(--hairline); }
+.sp-refund li:last-child { padding-bottom: 0; }
+.sp-refund li p:first-child { font-size: 1rem; }
+.sp-refund li p:last-child { font-size: .8125rem; }
+.sp-refund li bdi { display: inline-block; font-variant-numeric: tabular-nums; }
+.sp-refund li > span { background: color-mix(in srgb,currentColor 7%,transparent); border: none; }
+@container (max-width: 24rem) {
+  .sp-refund li > div { flex-basis: 100%; }
+  .sp-refund-head > div { flex-basis: 100%; }
+  .sp-refund li bdi { display: block; width: fit-content; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sp-body .sp-credit,.sp-body .sp-refund { animation: sp-enter var(--sp-settle) var(--ease-out) backwards; }
+  .sp-body .sp-refund { animation-delay: 40ms; }
+  .sp-refund .sp-return { transition: transform var(--sp-fast) var(--ease-out); }
+  .sp-refund .sp-return:active { transform: scale(.98); }
 }

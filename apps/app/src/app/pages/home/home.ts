@@ -48,6 +48,13 @@ export class HomePage {
   protected readonly activeWallet = computed(
     () => this.wallets()[this.activeWalletIndex()] ?? null,
   );
+  protected readonly firstName = computed(
+    () => this.auth.profile()?.firstName ?? '',
+  );
+  /** جمع ماندهٔ همهٔ کیف‌پول‌های قابل استفاده — همان عددی که در هدر می‌آید. */
+  protected readonly totalRemaining = computed(() =>
+    this.wallets().reduce((sum, wallet) => sum + wallet.remaining, 0),
+  );
   private readonly walletCarousel =
     viewChild<ElementRef<HTMLElement>>('walletCarousel');
   private storesRequestId = 0;
@@ -83,6 +90,12 @@ export class HomePage {
     month: '2-digit',
     day: '2-digit',
   });
+  private readonly faToday = new Intl.DateTimeFormat('fa-IR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  protected readonly todayLabel = this.faToday.format(new Date());
 
   constructor() {
     void this.load();
@@ -184,7 +197,7 @@ export class HomePage {
     card.scrollIntoView({
       behavior: reducedMotion ? 'auto' : 'smooth',
       block: 'nearest',
-      inline: 'start',
+      inline: 'center',
     });
     this.activateWallet(index);
   }
@@ -193,11 +206,13 @@ export class HomePage {
     const carousel = event.currentTarget as HTMLElement;
     const cards = Array.from(carousel.children) as HTMLElement[];
     if (!cards.length) return;
-    const edge = carousel.getBoundingClientRect().right;
+    const bounds = carousel.getBoundingClientRect();
+    const center = bounds.left + bounds.width / 2;
     let nearest = 0;
     let distance = Number.POSITIVE_INFINITY;
     cards.forEach((card, index) => {
-      const current = Math.abs(card.getBoundingClientRect().right - edge);
+      const rect = card.getBoundingClientRect();
+      const current = Math.abs(rect.left + rect.width / 2 - center);
       if (current < distance) {
         nearest = index;
         distance = current;
