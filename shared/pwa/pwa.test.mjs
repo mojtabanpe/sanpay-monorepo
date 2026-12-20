@@ -61,7 +61,7 @@ for (const [app, title, origin, start] of [
       assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), sizes);
     }
     if (process.env.PWA_DIST)
-      for (const file of ['sw.js', 'install.js', 'offline.html'])
+      for (const file of ['sw.js', 'install.js', 'install.css', 'offline.html'])
         assert.equal(read(root + file), publicFile(file));
   });
   test(app + ' Safari install help closes persistently', () => {
@@ -84,7 +84,7 @@ test('do not prompt in installed apps, other browsers or return flows', () => {
   for (const [ua, standalone, path] of [
     [safari, true, '/'],
     [safari + ' CriOS/133', false, '/'],
-    ['Android', false, '/'],
+    ['Android', true, '/'],
     [safari, false, '/upg/1/result'],
   ]) {
     const { window } = new JSDOM('', {
@@ -186,4 +186,106 @@ test('registers the worker over HTTPS even when already installed', () => {
     },
   });
   assert.deepEqual(calls, [['/sw.js', 'none']]);
+});
+
+function android(app, { standalone = false, referrer, path = '/' } = {}) {
+  const root = process.env.PWA_DIST
+    ? '../../dist/apps/' + app + '/browser/'
+    : '../../apps/' + app + '/public/';
+  const index = read(
+    root + (process.env.PWA_DIST ? 'index.html' : '../src/index.html'),
+  );
+  const host = app === 'app' ? 'sanpai.ir' : 'store.sanpai.ir';
+  const { window } = new JSDOM(
+    index.replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, ''),
+    {
+      url: 'https://' + host + path,
+      referrer,
+      runScripts: 'outside-only',
+    },
+  );
+  const doc = window.document;
+  window.matchMedia = () => ({ matches: standalone });
+  Object.defineProperty(window.navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36',
+  });
+  Object.defineProperty(doc, 'currentScript', {
+    value: doc.querySelector('script[src="/install.js"]'),
+  });
+  const run = () => window.eval(publicFile('install.js'));
+  run();
+  return {
+    window,
+    doc,
+    run,
+    banner: () => doc.querySelector('.sp-android-install'),
+  };
+}
+
+for (const [app, title, file] of [
+  ['app', 'صنعت‌پی', 'employee'],
+  ['store', 'صنعت‌پی فروشگاه', 'store'],
+]) {
+  test(
+    app + ' Android banner uses correct APK, fallback and persistent close',
+    () => {
+      const { window, doc, banner, run } = android(app);
+      assert.ok(doc.querySelector('link[href="/install.css"]'));
+      assert.equal(banner().dir, 'rtl');
+      assert.equal(banner().querySelector('strong').textContent, title);
+      assert.equal(
+        banner().querySelector('a').href,
+        'https://github.com/mojtabanpe/sanpay-monorepo/releases/download/android-v1.0.26/sanpay-' +
+          file +
+          '.apk',
+      );
+      assert.ok(banner().querySelector('p').hidden);
+      banner().querySelector('.sp-install-open').click();
+      assert.equal(banner().querySelector('p').hidden, false);
+      banner().querySelector('.sp-install-close').click();
+      run();
+      assert.equal(banner(), null);
+      const event = new window.Event('beforeinstallprompt', {
+        cancelable: true,
+      });
+      assert.ok(window.dispatchEvent(event));
+      window.close();
+    },
+  );
+  test(
+    app + ' Android standalone, TWA and payment return hide the banner',
+    () => {
+      for (const options of [
+        { standalone: true },
+        { referrer: 'android-app://ir.sanpai.' + app + '/' },
+        { path: '/upg/token/result' },
+      ]) {
+        const { window, banner } = android(app, options);
+        assert.equal(banner(), null);
+        window.close();
+      }
+    },
+  );
+}
+
+test('Android install prompts once per event and hides on installation', async () => {
+  const { window, banner } = android('app', { path: '/login' });
+  let calls = 0;
+  const event = new window.Event('beforeinstallprompt', { cancelable: true });
+  event.prompt = async () => {
+    calls++;
+  };
+  event.userChoice = Promise.resolve({ outcome: 'dismissed' });
+  window.dispatchEvent(event);
+  assert.ok(event.defaultPrevented);
+  assert.equal(calls, 0);
+  const button = banner().querySelector('.sp-install-open');
+  button.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  button.click();
+  assert.equal(calls, 1);
+  assert.equal(banner().querySelector('p').hidden, false);
+  window.dispatchEvent(new window.Event('appinstalled'));
+  assert.equal(banner(), null);
+  window.close();
 });
