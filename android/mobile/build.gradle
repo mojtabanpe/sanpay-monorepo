@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application' version '9.1.0'
+}
+
+android {
+    namespace 'ir.sanpai.mobile'
+    compileSdk 36
+    defaultConfig {
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.26'
+    }
+    flavorDimensions += 'audience'
+    productFlavors {
+        employee {
+            dimension 'audience'
+            applicationId 'ir.sanpai.app'
+            manifestPlaceholders = [host: 'sanpai.ir', entry: '/home', linkPrefix: '/upg/']
+        }
+        store {
+            dimension 'audience'
+            applicationId 'ir.sanpai.store'
+            manifestPlaceholders = [host: 'store.sanpai.ir', entry: '/', linkPrefix: '/qr']
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+}
