@@ -1,6 +1,6 @@
 {
   "name": "@sanpay/source",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "license": "MIT",
   "scripts": {
     "serve": "nx run-many -t serve -p app dashboard store api --parallel=4",
