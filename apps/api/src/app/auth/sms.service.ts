@@ -1,3 +1,4 @@
+/// <reference lib="es2022.intl" />
 import {
   Injectable,
   Logger,
@@ -44,6 +45,27 @@ const STORE_PASSWORD_OTP_TEMPLATE_ID = 403664;
 interface SmsParameter {
   name: string;
   value: string;
+}
+
+const VERIFY_LIMIT = 25;
+const graphemes = new Intl.Segmenter('fa', { granularity: 'grapheme' });
+
+// Budget UTF-16 units conservatively, but never split a grapheme or end on a joiner.
+function shortLabel(text: string, suffix = ''): string {
+  const clean = text.trim().replace(/\s+/gu, ' ');
+  if (clean.length + suffix.length <= VERIFY_LIMIT) return clean + suffix;
+  const budget = VERIFY_LIMIT - suffix.length - 1;
+  let prefix = '';
+  for (const { segment } of graphemes.segment(clean)) {
+    if (prefix.length + segment.length > budget) {
+      // A Persian half-space is grouped with the preceding letter.
+      const last = segment.replace(/\u200c+$/u, '');
+      if (prefix.length + last.length <= budget) prefix += last;
+      break;
+    }
+    prefix += segment;
+  }
+  return prefix.replace(/[\s\u200c\u200d]+$/u, '') + '…' + suffix;
 }
 
 @Injectable()
@@ -110,13 +132,18 @@ export class SmsService {
     code: string,
     purchase: { store: string; price: number; wallets: string[] },
   ): Promise<void> {
-    await this.sendVerify(phone, PURCHASE_TEMPLATE_ID, [
-      { name: 'CODE', value: code },
-      { name: 'STORE', value: purchase.store },
-      { name: 'PRICE', value: toRial(purchase.price) },
-      { name: 'CURRENCY', value: 'ریال' },
-      { name: 'WALLET', value: purchase.wallets.join('، ') },
-    ]);
+    await this.sendVerify(
+      phone,
+      PURCHASE_TEMPLATE_ID,
+      [
+        { name: 'CODE', value: code },
+        { name: 'STORE', value: purchase.store },
+        { name: 'PRICE', value: toRial(purchase.price) },
+        { name: 'CURRENCY', value: 'ریال' },
+        { name: 'WALLET', value: purchase.wallets.join('، ') },
+      ],
+      purchase.wallets,
+    );
   }
 
   /**
@@ -207,14 +234,19 @@ export class SmsService {
 
     const templateId = Number(process.env.SMSIR_NOTIFY_TEMPLATE_ID);
     const name = process.env.SMSIR_NOTIFY_PARAM_NAME?.trim() || 'TEXT';
+    const configured = Number.isSafeInteger(templateId) && templateId > 0;
+    const parameter = { name, value: clean };
+    // A whole notification cannot be shortened without losing transaction details.
+    if (configured && clean.length > VERIFY_LIMIT)
+      this.logParameter(templateId, parameter);
     const routes =
-      Number.isSafeInteger(templateId) && templateId > 0
+      configured && clean.length <= VERIFY_LIMIT
         ? ['verify', 'bulk']
         : ['bulk'];
     for (const route of routes) {
       const verify = route === 'verify';
       const body = verify
-        ? { mobile, templateId, parameters: [{ name, value: clean }] }
+        ? { mobile, templateId, parameters: [parameter] }
         : {
             lineNumber: this.bulkLineNumber(),
             messageText: clean,
@@ -244,7 +276,8 @@ export class SmsService {
             : 'invalid-response';
         const context = `HTTP=${response.status} status=${status}`;
         if (!response.ok || status !== SMS_IR_OK_STATUS) {
-          this.logger.warn(`sms.ir ${route} rejected ${context}`);
+          if (verify) this.logParameter(templateId, parameter);
+          else this.logger.warn(`sms.ir ${route} rejected ${context}`);
           // A timeout or unreadable response might represent an accepted message.
           if (
             verify &&
@@ -424,19 +457,39 @@ export class SmsService {
     this.sendVerify(phone, templateId, parameters).catch(() => undefined);
   }
 
+  private logParameter(
+    templateId: number,
+    { name, value }: SmsParameter,
+  ): void {
+    const safeName = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)
+      ? name
+      : 'UNKNOWN';
+    this.logger.warn(
+      `template=${templateId} parameter=${safeName} length=${value.length}`,
+    );
+  }
+
   private async sendVerify(
     phone: string,
     templateId: number,
-    parameters: SmsParameter[],
+    input: SmsParameter[],
+    wallets?: string[],
   ): Promise<void> {
-    if (process.env.SMS_MODE === 'console') {
-      this.logger.warn(
-        `[development only] SMS ${templateId} to ${phone}: ${parameters
-          .map((parameter) => `${parameter.name}=${parameter.value}`)
-          .join(' ')}`,
-      );
-      return;
-    }
+    const parameters = input.map((parameter) => {
+      const { name, value } = parameter;
+      if (value.length <= VERIFY_LIMIT) return parameter;
+      this.logParameter(templateId, parameter);
+      if (name === 'WALLET' && wallets && wallets.length > 1) {
+        return {
+          name,
+          value: shortLabel(wallets[0], ` + ${wallets.length - 1} مورد دیگر`),
+        };
+      }
+      if (name === 'STORE' || name === 'WALLET')
+        return { name, value: shortLabel(value) };
+      return parameter;
+    });
+    if (process.env.SMS_MODE === 'console') return;
 
     const apiKey = process.env.SMSIR_API_KEY;
     if (!apiKey || !Number.isSafeInteger(templateId) || templateId <= 0) {
@@ -461,20 +514,17 @@ export class SmsService {
 
       const payload = (await response.json()) as SmsIrResponse;
       if (!response.ok || payload.status !== SMS_IR_OK_STATUS) {
-        throw new Error(
-          `sms.ir returned HTTP ${response.status} / status ${payload.status}: ${
-            payload.message ?? 'unknown error'
-          }`,
-        );
+        // Provider errors can echo personal values and may omit the failing field.
+        for (const parameter of parameters)
+          this.logParameter(templateId, parameter);
+        throw new ServiceUnavailableException('ارسال پیامک انجام نشد');
       }
       this.logger.log(
         `sms.ir accepted template ${templateId}; delivery to the handset is not confirmed`,
       );
     } catch (error) {
-      this.logger.error(
-        'sms.ir SMS failed',
-        error instanceof Error ? error.stack : undefined,
-      );
+      if (error instanceof ServiceUnavailableException) throw error;
+      this.logger.error(`sms.ir verify failed template=${templateId}`);
       throw new ServiceUnavailableException(
         'ارسال پیامک انجام نشد؛ دوباره تلاش کنید',
       );

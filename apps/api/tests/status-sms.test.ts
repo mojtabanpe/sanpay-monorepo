@@ -568,3 +568,71 @@ test('notification template is opt-in, falls back on explicit rejection only and
   await sms.sendOtp(phone,'12345');
   assert.notEqual(calls[4].templateId,764052);
 });
+
+test('verify shortens only long labels, preserving Persian clusters and protected values', async t => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, SMS_MODE: 'smsir', SMSIR_API_KEY: 'fixture-only',
+    SMSIR_PAYMENT_LINK_TEMPLATE_ID: '12345', SMSIR_NOTIFY_TEMPLATE_ID: '764052' };
+  const sms = new SmsService();
+  const calls: any[] = [];
+  const logs: string[] = [];
+  const capture = (...args: unknown[]) => logs.push(args.join(' '));
+  Object.assign((sms as any).logger, { log: capture, warn: capture, error: capture });
+  let reject = false;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push({url, ...JSON.parse(String(init.body))});
+    return Response.json(reject
+      ? {status: 7, message: 'طول رشته بیش از 25 کاراکتر 09121234567 09350001111 654321 fixture-only'}
+      : {status: 1});
+  });
+  const phone = '09121234567';
+  const store = 'فروشگاه‌مرکزی ' + 'س'.repeat(30);
+  const wallets = ['کیف‌پول کارکنان واحد تولید', 'رفاه', 'سفر'];
+  const values = (i: number) => Object.fromEntries(
+    calls[i].parameters.map(({name, value}: {name: string; value: string}) => [name, value]));
+  await sms.sendPurchaseOtp(phone, '654321', {store, price: 1000000000, wallets});
+  assert.equal(calls[0].mobile, phone);
+  assert.equal(calls[0].templateId, 944060);
+  assert.equal(values(0).CODE, '654321');
+  assert.equal(values(0).PRICE, '1,000,000,000');
+  assert.match(values(0).STORE, /^فروشگاه‌مرکزی .*…$/);
+  assert.match(values(0).WALLET, /^کیف‌پول.*… \+ 2 مورد دیگر$/);
+  assert.ok(values(0).STORE.length <= 25 && values(0).WALLET.length <= 25);
+  assert.ok(logs.includes(`template=944060 parameter=STORE length=${store.length}`));
+  assert.ok(logs.includes(`template=944060 parameter=WALLET length=${wallets.join('، ').length}`));
+
+  const exact = 'ب'.repeat(25);
+  await sms.sendPurchaseOtp(phone, '654321', {store: exact, price: 1, wallets: ['الف', 'ب']});
+  assert.equal(values(1).STORE, exact);
+  assert.equal(values(1).WALLET, 'الف، ب');
+  const large = Number.MAX_SAFE_INTEGER;
+  sms.sendPaymentNotices(phone, 'آ'.repeat(23) + '👩‍💻 تست', [
+    {walletName: 'ت'.repeat(23) + 'ر‌فاه', amount: large, remainingAfter: large},
+  ]);
+  assert.equal(calls[2].templateId, 279643);
+  assert.equal(values(2).STORE, 'آ'.repeat(23) + '…');
+  assert.equal(values(2).WALLET, 'ت'.repeat(23) + 'ر…');
+  assert.equal(values(2).PRICE, '9,007,199,254,740,991 ریال');
+  assert.equal(values(2).BALANCE, values(2).PRICE);
+  const link = 'https://example.invalid/pay/123456789';
+  sms.sendPaymentLink(phone, {store, amount: 500, link});
+  assert.equal(values(3).LINK, link);
+  assert.equal(values(3).STORE, values(0).STORE);
+  const text = 'متن کامل اطلاع‌رسانی تراکنش و پیگیری';
+  await sms.sendPlainText(phone, text);
+  assert.match(calls[4].url, /send\/bulk$/);
+  assert.equal(calls[4].messageText, text);
+  await flushMicrotasks();
+  logs.length = 0;
+  reject = true;
+  await assert.rejects(sms.sendPhoneChangeOtp(phone, '654321', '09350001111'));
+  assert.equal(calls[5].mobile, phone);
+  assert.deepEqual(values(5), {CODE: '654321', NEWPHONE: '09350001111'});
+  assert.equal(logs.length, 2);
+  for (const log of logs) assert.match(log, /^template=\d+ parameter=(CODE|NEWPHONE) length=(6|11)$/);
+  process.env.SMS_MODE = 'console';
+  await sms.sendOtp(phone, '654321');
+  assert.equal(calls.length, 6);
+  assert.equal(logs.length, 2);
+});
