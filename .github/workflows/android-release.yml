@@ -1,0 +1,57 @@
+name: Signed Sanpay Android builds
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Build unsigned release variants
+        working-directory: android
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          gradle --no-daemon :mobile:assembleRelease :mobile:bundleRelease
+      - name: Sign and compare against published certificate fingerprints
+        shell: bash
+        env:
+          APP_JKS: ${{ secrets.SANPAY_APP_JKS_BASE64 }}
+          APP_PASS: ${{ secrets.SANPAY_APP_PASSWORD }}
+          STORE_JKS: ${{ secrets.SANPAY_STORE_JKS_BASE64 }}
+          STORE_PASS: ${{ secrets.SANPAY_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export KEYSTORE_DIR="$(mktemp -d "$RUNNER_TEMP/keys.XXXXXXXX")"
+          export OUTPUT_DIR="$RUNNER_TEMP/sanpay"
+          trap 'rm -rf "$KEYSTORE_DIR"' EXIT
+          test -n "$APP_JKS" && test -n "$APP_PASS" && test -n "$STORE_JKS" && test -n "$STORE_PASS" || exit 1
+          printf '%s' "$APP_JKS" | base64 --decode > "$KEYSTORE_DIR/sanpay-app-release.jks"
+          printf '%s' "$STORE_JKS" | base64 --decode > "$KEYSTORE_DIR/sanpay-store-release.jks"
+          printf 'SANPAY_PASSWORD=%s\n' "$APP_PASS" > "$KEYSTORE_DIR/sanpay-app-release.env"
+          printf 'SANPAY_PASSWORD=%s\n' "$STORE_PASS" > "$KEYSTORE_DIR/sanpay-store-release.env"
+          unset APP_JKS APP_PASS STORE_JKS STORE_PASS
+          bash android/sign-release.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sanpay-android-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/sanpay/*.apk
+            ${{ runner.temp }}/sanpay/*.aab
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ir.sanpai.app",
+      "sha256_cert_fingerprints": ["A5:6B:92:32:62:72:BD:EB:12:7A:82:05:8F:D0:BB:2C:3E:9B:4C:A3:0F:50:B1:3C:4B:26:AE:CB:43:B8:25:BE"]
+    }
+  }
+]
