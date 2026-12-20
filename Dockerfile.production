@@ -34,6 +34,7 @@ EXPOSE 6500
 CMD ["sh", "-c", "pnpm exec prisma migrate deploy && node dist/apps/api/main.js"]
 
 FROM docker-mirror.liara.ir/nginx:1.29-alpine AS app
+COPY deploy/pwa-mime.conf /etc/nginx/conf.d/pwa-mime.conf
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/dist/apps/app/browser /usr/share/nginx/html
 
@@ -42,5 +43,6 @@ COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/dist/apps/dashboard/browser /usr/share/nginx/html
 
 FROM docker-mirror.liara.ir/nginx:1.29-alpine AS store
+COPY deploy/pwa-mime.conf /etc/nginx/conf.d/pwa-mime.conf
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/dist/apps/store/browser /usr/share/nginx/html
