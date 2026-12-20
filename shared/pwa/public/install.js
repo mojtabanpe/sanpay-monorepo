@@ -6,6 +6,7 @@
   }
 
   const ua = navigator.userAgent;
+  if (ua.includes('SanpayNative/')) return;
   if (/Android/i.test(ua)) {
     const apk = document.currentScript?.dataset.apk;
     if (!apk) return;

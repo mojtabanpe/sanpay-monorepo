@@ -140,6 +140,9 @@ importers:
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
       zone.js:
         specifier: 0.16.2
         version: 0.16.2

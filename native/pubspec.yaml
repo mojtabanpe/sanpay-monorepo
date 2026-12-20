@@ -1,0 +1,18 @@
+name: sanpay_mobile
+description: Sanpay Android client
+publish_to: none
+version: 1.0.29+3
+environment:
+  sdk: ^3.13.0
+dependencies:
+  flutter:
+    sdk: flutter
+  permission_handler: ^12.0.3
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

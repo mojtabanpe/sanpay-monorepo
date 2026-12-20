@@ -1,0 +1,46 @@
+name: sanpay-glitchtip
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_DB: glitchtip
+      POSTGRES_PASSWORD: ${GT_DB_PASSWORD:?private runtime file required}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "glitchtip"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [private]
+  glitchtip:
+    image: glitchtip/glitchtip:6
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["127.0.0.1:8098:8000"]
+    environment:
+      SERVER_ROLE: all_in_one
+      GLITCHTIP_DOMAIN: https://glitch.sanpai.ir
+      DATABASE_URL: postgresql://glitchtip:${GT_DB_PASSWORD:?required}@db:5432/glitchtip
+      SECRET_KEY: ${GT_SECRET_KEY:?private runtime file required}
+      VALKEY_URL: ""
+      GLITCHTIP_RETENTION_DAYS: "90"
+      GLITCHTIP_EVENT_HOT_DAYS: "90"
+      GLITCHTIP_RELEASE_RETENTION_DAYS: "90"
+      GLITCHTIP_ENABLE_UPTIME: "false"
+      GLITCHTIP_ENABLE_LOGS: "false"
+      ENABLE_USER_REGISTRATION: "false"
+      ENABLE_SOCIAL_APPS_USER_REGISTRATION: "false"
+      ENABLE_ORGANIZATION_CREATION: "false"
+    volumes: [uploads:/code/uploads]
+    networks: [private, default]
+networks:
+  private: {internal: true}
+volumes:
+  uploads:
+  database:
