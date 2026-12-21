@@ -1,3 +1,4 @@
+import { tourismSms } from '../auth/tourism-sms';
 import { Interval } from '@nestjs/schedule';
 import {
   HotelBooking,
@@ -20,11 +21,7 @@ import {
   HotelCancelRequestStatus,
 } from '@sanpay/models';
 import { SmsService } from '../auth/sms.service';
-import {
-  hotelCancelRejectedSms,
-  hotelCancelRequestedSms,
-  notifyEmployeeSms,
-} from '../auth/status-sms';
+import { notifyEmployeeSms } from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { sanitizeEmployeeStatusNote } from './providers/provider-id';
 import { TourismWebhookService } from './tourism-webhook.service';
@@ -150,10 +147,7 @@ export class HotelCancelService {
       this.prisma,
       this.sms,
       employeeId,
-      hotelCancelRequestedSms({
-        hotelName: booking.hotelName,
-        referenceNo: booking.referenceNo,
-      }),
+      tourismSms('HOTEL_CANCEL_REQUESTED', booking.referenceNo),
     );
     if (automatic && this.grs && booking.providerReserveId) {
       // Never replay a POST after an uncertain response. Poll details instead.
@@ -293,10 +287,18 @@ export class HotelCancelService {
       fee !== null &&
       ['SENT', 'QUOTE'].includes(row.providerPhase ?? '')
     ) {
-      await this.prisma.hotelCancelRequest.updateMany({
+      if (row.providerPhase === 'QUOTE' && row.penalty === fee) return;
+      const changed = await this.prisma.hotelCancelRequest.updateMany({
         where,
         data: { providerPhase: 'QUOTE', penalty: fee },
       });
+      if (changed.count)
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          booking.employeeId,
+          tourismSms('HOTEL_QUOTE', booking.referenceNo, fee),
+        );
     } else if (
       d.status === 'canceled' &&
       fee !== null &&
@@ -326,7 +328,7 @@ export class HotelCancelService {
       (row.providerPhase === 'DECLINE' &&
         ['booked', 'definite'].includes(d.status))
     ) {
-      await this.prisma.$transaction(async (tx) => {
+      const rejected = await this.prisma.$transaction(async (tx) => {
         const back = await tx.hotelBooking.updateMany({
           where: {
             id: booking.id,
@@ -341,7 +343,15 @@ export class HotelCancelService {
           data: { status: 'REJECTED', decidedAt: new Date() },
         });
         if (!done.count) throw new ConflictException('وضعیت تغییر کرده است');
+        return true;
       });
+      if (rejected)
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          booking.employeeId,
+          tourismSms('HOTEL_CANCEL_REJECTED', booking.referenceNo),
+        );
     }
   }
 
@@ -515,10 +525,7 @@ export class HotelCancelService {
       this.prisma,
       this.sms,
       req.employeeId ?? req.booking.employeeId,
-      hotelCancelRejectedSms({
-        hotelName: req.booking.hotelName ?? '',
-        referenceNo: req.booking.referenceNo ?? '',
-      }),
+      tourismSms('HOTEL_CANCEL_REJECTED', req.booking.referenceNo ?? ''),
     );
     return { id, status: 'REJECTED' as const };
   }

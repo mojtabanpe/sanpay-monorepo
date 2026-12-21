@@ -31,6 +31,9 @@ const FORBIDDEN_RE =
 function makeCapturingSms() {
   const sent: { phone: string; text: string }[] = [];
   const sms = {
+    notifyTourism(phone: string, n: any) {
+      sent.push({ phone, text: [n.event, n.ref, n.amount].join(' ') });
+    },
     notifyPlainText(phone: string, text: string) {
       sent.push({ phone, text: sanitizeSmsText(text) });
     },
@@ -65,7 +68,10 @@ test('SmsService.sendPlainText posts to sms.ir v1/send/bulk with default line 10
     delete process.env.SMSIR_LINE_NUMBER;
 
     const svc = new SmsService();
-    await svc.sendPlainText('09121234567', flightReviewSms({ referenceNo: 'ABC' }));
+    await svc.sendPlainText(
+      '09121234567',
+      flightReviewSms({ referenceNo: 'ABC' }),
+    );
 
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://api.sms.ir/v1/send/bulk');
@@ -75,7 +81,8 @@ test('SmsService.sendPlainText posts to sms.ir v1/send/bulk with default line 10
     const body = JSON.parse(String(calls[0].init.body));
     assert.deepEqual(body, {
       lineNumber: 1000910100,
-      messageText: 'سامانه صنعت پی\nرزرو پرواز شما (پیگیری ABC) ثبت شده و در حال بررسی و استعلام نهایی است.\nجهان صنعت پویا\nلغو 11',
+      messageText:
+        'سامانه صنعت پی\nرزرو پرواز شما (پیگیری ABC) ثبت شده و در حال بررسی و استعلام نهایی است.\nجهان صنعت پویا\nلغو 11',
       mobiles: ['09121234567'],
     });
 
@@ -170,22 +177,55 @@ test('SmsService.sendOtp keeps using v1/send/verify unchanged', async () => {
 
 test('travel notices use the signed format and unrelated payments keep their existing text', () => {
   const messages = [
-    hotelConfirmedSms({ hotelName: 'اسپیناس', referenceNo: 'REF1', amount: 15_000_000 }),
-    hotelConfirmedSms({ hotelName: 'اسپیناس', referenceNo: 'REF1', amount: 14_000_000, saving: 1_000_000 }),
-    hotelPendingSms({ hotelName: 'درویشی', referenceNo: 'REF2', amount: 12_000_000 }),
+    hotelConfirmedSms({
+      hotelName: 'اسپیناس',
+      referenceNo: 'REF1',
+      amount: 15_000_000,
+    }),
+    hotelConfirmedSms({
+      hotelName: 'اسپیناس',
+      referenceNo: 'REF1',
+      amount: 14_000_000,
+      saving: 1_000_000,
+    }),
+    hotelPendingSms({
+      hotelName: 'درویشی',
+      referenceNo: 'REF2',
+      amount: 12_000_000,
+    }),
     hotelOfflineConfirmedSms({ hotelName: 'درویشی', referenceNo: 'REF2' }),
     hotelCancelRequestedSms({ hotelName: 'درویشی', referenceNo: 'REF2' }),
     hotelCancelRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2' }),
-    hotelCanceledOrRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2', status: 'CANCELED', refunded: 12_000_000 }),
-    hotelCanceledOrRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2', status: 'REJECTED', refunded: 12_000_000 }),
+    hotelCanceledOrRejectedSms({
+      hotelName: 'درویشی',
+      referenceNo: 'REF2',
+      status: 'CANCELED',
+      refunded: 12_000_000,
+    }),
+    hotelCanceledOrRejectedSms({
+      hotelName: 'درویشی',
+      referenceNo: 'REF2',
+      status: 'REJECTED',
+      refunded: 12_000_000,
+    }),
     flightConfirmedSms({ referenceNo: 'PNR123', amount: 25_000_000 }),
     flightReviewSms({ referenceNo: 'PNR123' }),
     flightRejectedRefundSms({ referenceNo: 'PNR123', amount: 25_000_000 }),
     flightPriceDiffRefundSms({ referenceNo: 'PNR123', amount: 500_000 }),
     walletRefundSms({ purpose: 'HOTEL', amount: 10_000_000 }),
     walletRefundSms({ purpose: 'FLIGHT', amount: 20_000_000 }),
-    hotelPendingSms({ hotelName: 'هتل‌یار اقامت۲۴ تومن WorldGDS GRS', referenceNo: 'REF3', amount: 1000, saving: 10 }),
-    hotelCanceledOrRejectedSms({ hotelName: 'درویشی', referenceNo: 'REF2', status: 'CANCELED', refunded: 0 }),
+    hotelPendingSms({
+      hotelName: 'هتل‌یار اقامت۲۴ تومن WorldGDS GRS',
+      referenceNo: 'REF3',
+      amount: 1000,
+      saving: 10,
+    }),
+    hotelCanceledOrRejectedSms({
+      hotelName: 'درویشی',
+      referenceNo: 'REF2',
+      status: 'CANCELED',
+      refunded: 0,
+    }),
     lateGatewayWalletCreditSms({ purpose: 'HOTEL', amount: 5000 }),
     lateGatewayWalletCreditSms({ purpose: 'FLIGHT', amount: 5000 }),
   ];
@@ -207,11 +247,17 @@ test('travel notices use the signed format and unrelated payments keep their exi
 
   for (const msg of otherMessages) {
     assert.match(msg, /صنعت‌پی/, `missing brand in: ${msg}`);
-    assert.doesNotMatch(msg, FORBIDDEN_RE, `supplier/gateway leaked in: ${msg}`);
+    assert.doesNotMatch(
+      msg,
+      FORBIDDEN_RE,
+      `supplier/gateway leaked in: ${msg}`,
+    );
   }
 
   assert.equal(
-    sanitizeSmsText('رزرو از سمت هتل‌یار و اقامت۲۴ و درگاه تومن با WorldGDS/GRS'),
+    sanitizeSmsText(
+      'رزرو از سمت هتل‌یار و اقامت۲۴ و درگاه تومن با WorldGDS/GRS',
+    ),
     'رزرو از سمت هتل و هتل و درگاه پرداخت با هتل/هتل',
   );
 });
@@ -248,7 +294,9 @@ test('HotelCancelService & TourismWebhookService send single SMS per transition 
     gdsWebhookEvent: {
       findUnique: async ({ where }: any) => {
         const k = where.action_reservationId_changeId;
-        return events.get(`${k.action}:${k.reservationId}:${k.changeId}`) ?? null;
+        return (
+          events.get(`${k.action}:${k.reservationId}:${k.changeId}`) ?? null
+        );
       },
       create: async ({ data }: any) => {
         const key = `${data.action}:${data.reservationId}:${data.changeId}`;
@@ -277,10 +325,16 @@ test('HotelCancelService & TourismWebhookService send single SMS per transition 
         return { ...booking };
       },
       updateMany: async ({ where, data }: any) => {
-        if (where.status?.notIn && where.status.notIn.includes(booking.status)) {
+        if (
+          where.status?.notIn &&
+          where.status.notIn.includes(booking.status)
+        ) {
           return { count: 0 };
         }
-        if (typeof where.status === 'string' && booking.status !== where.status) {
+        if (
+          typeof where.status === 'string' &&
+          booking.status !== where.status
+        ) {
           return { count: 0 };
         }
         if (where.refundedAmount === null && booking.refundedAmount !== null) {
@@ -334,7 +388,7 @@ test('HotelCancelService & TourismWebhookService send single SMS per transition 
   });
   await flushMicrotasks();
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /تأیید و قطعی شد/);
+  assert.match(sent[0].text, /HOTEL_CONFIRMED/);
   assert.doesNotMatch(sent[0].text, FORBIDDEN_RE);
 
   // 2) Duplicate reserve on already CONFIRMED -> no duplicate SMS
@@ -353,13 +407,13 @@ test('HotelCancelService & TourismWebhookService send single SMS per transition 
   await cancels.request('emp1', 'b1');
   await flushMicrotasks();
   assert.equal(sent.length, 2);
-  assert.match(sent[1].text, /درخواست کنسلی/);
+  assert.match(sent[1].text, /HOTEL_CANCEL_REQUESTED/);
 
   // 4) Admin reject cancel request -> 1 SMS
   await cancels.reject('cr1', 'admin1', 'رد شد');
   await flushMicrotasks();
   assert.equal(sent.length, 3);
-  assert.match(sent[2].text, /تأیید نشد/);
+  assert.match(sent[2].text, /HOTEL_CANCEL_REJECTED/);
 
   // 5) Provider cancel with full refund -> 1 SMS including refund amount
   const cancelEvidence = {
@@ -374,8 +428,8 @@ test('HotelCancelService & TourismWebhookService send single SMS per transition 
   );
   await flushMicrotasks();
   assert.equal(sent.length, 4);
-  assert.match(sent[3].text, /لغو شد/);
-  assert.match(sent[3].text, /10,000,000 ریال/);
+  assert.match(sent[3].text, /HOTEL_CANCELED/);
+  assert.match(sent[3].text, /10000000/);
   assert.doesNotMatch(sent[3].text, FORBIDDEN_RE);
 
   // 6) Duplicate cancel -> 0 additional SMS
@@ -425,10 +479,19 @@ test('CardRefundService sends SMS on request, succeeded, and credited-back witho
     $transaction: async (fn: any) => fn(db),
   };
 
-  const service = new CardRefundService(db, { get: () => null, all: () => [] } as any, sms);
+  const service = new CardRefundService(
+    db,
+    { get: () => null, all: () => [] } as any,
+    sms,
+  );
 
   // resolveManually -> succeeded
-  await service.resolveManually('rf1', 'succeeded', 'ok', async () => undefined);
+  await service.resolveManually(
+    'rf1',
+    'succeeded',
+    'ok',
+    async () => undefined,
+  );
   await flushMicrotasks();
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /5,000,000 ریال/);
@@ -437,7 +500,12 @@ test('CardRefundService sends SMS on request, succeeded, and credited-back witho
 
   // reset and test failed -> credited back
   refundRow.status = 'UNKNOWN';
-  await service.resolveManually('rf1', 'failed', 'bank failed', async () => undefined);
+  await service.resolveManually(
+    'rf1',
+    'failed',
+    'bank failed',
+    async () => undefined,
+  );
   await flushMicrotasks();
   assert.equal(sent.length, 2);
   assert.match(sent[1].text, /کیف پول شخصی شما برگشت/);
@@ -489,9 +557,11 @@ test('FlightsService sends SMS on ticket issued and on rejection refund', async 
   });
   await flushMicrotasks();
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /بلیت پرواز شما/);
+  assert.match(sent[0].text, /FLIGHT_CONFIRMED/);
   assert.match(sent[0].text, /PNR-999/);
-  assert.match(sent[0].text, /20,000,000 ریال/);
+  await flights.requestCancellation(booking.employeeId, 'fl1', '');
+  await flushMicrotasks();
+  assert.match(sent.pop()!.text, /FLIGHT_CANCEL_REQUESTED/);
   assert.doesNotMatch(sent[0].text, FORBIDDEN_RE);
 
   // Duplicate booked -> 0 extra SMS
@@ -512,87 +582,124 @@ test('FlightsService sends SMS on ticket issued and on rejection refund', async 
   });
   await flushMicrotasks();
   assert.equal(sent.length, 2);
-  assert.match(sent[1].text, /لغو شد/);
-  assert.match(sent[1].text, /20,000,000 ریال/);
+  assert.match(sent[1].text, /FLIGHT_FAILED/);
+  assert.match(sent[1].text, /20000000/);
   assert.doesNotMatch(sent[1].text, FORBIDDEN_RE);
 });
 
-test('bulk diagnostics distinguish acceptance, provider rejection and malformed HTTP errors without PII', async t => {
+test('bulk diagnostics distinguish acceptance, provider rejection and malformed HTTP errors without PII', async (t) => {
   const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = { ...env, SMS_MODE:'smsir', SMSIR_API_KEY:'fixture-only' };
-  const sms = new SmsService();
-  const logs:string[]=[];
-  const log = (msg:string) => logs.push(msg);
-  Object.assign((sms as any).logger, {log,warn:log,error:log});
-  const phone='09121234567';
-  const responses=[
-    Response.json({status:1,data:{packId:'p1'}}),
-    Response.json({status:7,message:phone}),
-    new Response('fixture-only',{status:503}),
-  ];
-  t.mock.method(globalThis,'fetch',async()=>responses.shift());
-  await sms.sendPlainText(phone,'test');
-  await assert.rejects(sms.sendPlainText(phone,'test'));
-  await assert.rejects(sms.sendPlainText(phone,'test'));
-  const output=logs.join(' ');
-  assert.match(output,/accepted HTTP=200 status=1 id=p1/);
-  assert.match(output,/rejected HTTP=200 status=7/);
-  assert.match(output,/HTTP=503 status=invalid-response/);
-  assert.doesNotMatch(output,/09121234567|fixture-only/);
-});
-
-test('notification template is opt-in, falls back on explicit rejection only and leaves OTP separate', async t => {
-  const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = { ...env, SMS_MODE:'smsir', SMSIR_API_KEY:'fixture-only', SMSIR_NOTIFY_TEMPLATE_ID:'764052' };
-  delete process.env.SMSIR_NOTIFY_PARAM_NAME;
-  const calls:any[]=[];
-  const sms = new SmsService();
-  const phone='09121234567';
-  t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
-    calls.push({url,...JSON.parse(String(init.body))});
-    if (calls.length===4) throw new Error('timeout');
-    return Response.json({status:calls.length===2?7:1,data:{messageId:123}});
+  t.after(() => {
+    process.env = env;
   });
-  await sms.sendPlainText(phone,'test');
-  assert.equal(calls.length,1);
-  assert.match(calls[0].url,/send\/verify$/);
-  assert.equal(calls[0].templateId,764052);
-  assert.deepEqual(calls[0].parameters,[{name:'TEXT',value:'test'}]);
-  process.env.SMSIR_NOTIFY_PARAM_NAME='NOTICE';
-  await sms.sendPlainText(phone,'test');
-  assert.equal(calls[1].parameters[0].name,'NOTICE');
-  assert.match(calls[2].url,/send\/bulk$/);
-  await assert.rejects(sms.sendPlainText(phone,'test'));
-  assert.equal(calls.length,4);
-  await sms.sendOtp(phone,'12345');
-  assert.notEqual(calls[4].templateId,764052);
+  process.env = { ...env, SMS_MODE: 'smsir', SMSIR_API_KEY: 'fixture-only' };
+  const sms = new SmsService();
+  const logs: string[] = [];
+  const log = (msg: string) => logs.push(msg);
+  Object.assign((sms as any).logger, { log, warn: log, error: log });
+  const phone = '09121234567';
+  const responses = [
+    Response.json({ status: 1, data: { packId: 'p1' } }),
+    Response.json({ status: 7, message: phone }),
+    new Response('fixture-only', { status: 503 }),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => responses.shift());
+  await sms.sendPlainText(phone, 'test');
+  await assert.rejects(sms.sendPlainText(phone, 'test'));
+  await assert.rejects(sms.sendPlainText(phone, 'test'));
+  const output = logs.join(' ');
+  assert.match(output, /accepted HTTP=200 status=1 id=p1/);
+  assert.match(output, /rejected HTTP=200 status=7/);
+  assert.match(output, /HTTP=503 status=invalid-response/);
+  assert.doesNotMatch(output, /09121234567|fixture-only/);
 });
 
-test('verify shortens only long labels, preserving Persian clusters and protected values', async t => {
+test('notification template is opt-in, falls back on explicit rejection only and leaves OTP separate', async (t) => {
   const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = { ...env, SMS_MODE: 'smsir', SMSIR_API_KEY: 'fixture-only',
-    SMSIR_PAYMENT_LINK_TEMPLATE_ID: '12345', SMSIR_NOTIFY_TEMPLATE_ID: '764052' };
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = {
+    ...env,
+    SMS_MODE: 'smsir',
+    SMSIR_API_KEY: 'fixture-only',
+    SMSIR_NOTIFY_TEMPLATE_ID: '764052',
+  };
+  delete process.env.SMSIR_NOTIFY_PARAM_NAME;
+  const calls: any[] = [];
+  const sms = new SmsService();
+  const phone = '09121234567';
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push({ url, ...JSON.parse(String(init.body)) });
+    if (calls.length === 4) throw new Error('timeout');
+    return Response.json({
+      status: calls.length === 2 ? 7 : 1,
+      data: { messageId: 123 },
+    });
+  });
+  await sms.sendPlainText(phone, 'test');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /send\/verify$/);
+  assert.equal(calls[0].templateId, 764052);
+  assert.deepEqual(calls[0].parameters, [{ name: 'TEXT', value: 'test' }]);
+  process.env.SMSIR_NOTIFY_PARAM_NAME = 'NOTICE';
+  await sms.sendPlainText(phone, 'test');
+  assert.equal(calls[1].parameters[0].name, 'NOTICE');
+  assert.match(calls[2].url, /send\/bulk$/);
+  await assert.rejects(sms.sendPlainText(phone, 'test'));
+  assert.equal(calls.length, 4);
+  await sms.sendOtp(phone, '12345');
+  assert.notEqual(calls[4].templateId, 764052);
+});
+
+test('verify shortens only long labels, preserving Persian clusters and protected values', async (t) => {
+  const env = process.env;
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = {
+    ...env,
+    SMS_MODE: 'smsir',
+    SMSIR_API_KEY: 'fixture-only',
+    SMSIR_PAYMENT_LINK_TEMPLATE_ID: '12345',
+    SMSIR_NOTIFY_TEMPLATE_ID: '764052',
+  };
   const sms = new SmsService();
   const calls: any[] = [];
   const logs: string[] = [];
   const capture = (...args: unknown[]) => logs.push(args.join(' '));
-  Object.assign((sms as any).logger, { log: capture, warn: capture, error: capture });
+  Object.assign((sms as any).logger, {
+    log: capture,
+    warn: capture,
+    error: capture,
+  });
   let reject = false;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    calls.push({url, ...JSON.parse(String(init.body))});
-    return Response.json(reject
-      ? {status: 7, message: 'طول رشته بیش از 25 کاراکتر 09121234567 09350001111 654321 fixture-only'}
-      : {status: 1});
+    calls.push({ url, ...JSON.parse(String(init.body)) });
+    return Response.json(
+      reject
+        ? {
+            status: 7,
+            message:
+              'طول رشته بیش از 25 کاراکتر 09121234567 09350001111 654321 fixture-only',
+          }
+        : { status: 1 },
+    );
   });
   const phone = '09121234567';
   const store = 'فروشگاه‌مرکزی ' + 'س'.repeat(30);
   const wallets = ['کیف‌پول کارکنان واحد تولید', 'رفاه', 'سفر'];
-  const values = (i: number) => Object.fromEntries(
-    calls[i].parameters.map(({name, value}: {name: string; value: string}) => [name, value]));
-  await sms.sendPurchaseOtp(phone, '654321', {store, price: 1000000000, wallets});
+  const values = (i: number) =>
+    Object.fromEntries(
+      calls[i].parameters.map(
+        ({ name, value }: { name: string; value: string }) => [name, value],
+      ),
+    );
+  await sms.sendPurchaseOtp(phone, '654321', {
+    store,
+    price: 1000000000,
+    wallets,
+  });
   assert.equal(calls[0].mobile, phone);
   assert.equal(calls[0].templateId, 944060);
   assert.equal(values(0).CODE, '654321');
@@ -600,16 +707,30 @@ test('verify shortens only long labels, preserving Persian clusters and protecte
   assert.match(values(0).STORE, /^فروشگاه‌مرکزی .*…$/);
   assert.match(values(0).WALLET, /^کیف‌پول.*… \+ 2 مورد دیگر$/);
   assert.ok(values(0).STORE.length <= 25 && values(0).WALLET.length <= 25);
-  assert.ok(logs.includes(`template=944060 parameter=STORE length=${store.length}`));
-  assert.ok(logs.includes(`template=944060 parameter=WALLET length=${wallets.join('، ').length}`));
+  assert.ok(
+    logs.includes(`template=944060 parameter=STORE length=${store.length}`),
+  );
+  assert.ok(
+    logs.includes(
+      `template=944060 parameter=WALLET length=${wallets.join('، ').length}`,
+    ),
+  );
 
   const exact = 'ب'.repeat(25);
-  await sms.sendPurchaseOtp(phone, '654321', {store: exact, price: 1, wallets: ['الف', 'ب']});
+  await sms.sendPurchaseOtp(phone, '654321', {
+    store: exact,
+    price: 1,
+    wallets: ['الف', 'ب'],
+  });
   assert.equal(values(1).STORE, exact);
   assert.equal(values(1).WALLET, 'الف، ب');
   const large = Number.MAX_SAFE_INTEGER;
   sms.sendPaymentNotices(phone, 'آ'.repeat(23) + '👩‍💻 تست', [
-    {walletName: 'ت'.repeat(23) + 'ر‌فاه', amount: large, remainingAfter: large},
+    {
+      walletName: 'ت'.repeat(23) + 'ر‌فاه',
+      amount: large,
+      remainingAfter: large,
+    },
   ]);
   assert.equal(calls[2].templateId, 279643);
   assert.equal(values(2).STORE, 'آ'.repeat(23) + '…');
@@ -617,7 +738,7 @@ test('verify shortens only long labels, preserving Persian clusters and protecte
   assert.equal(values(2).PRICE, '9,007,199,254,740,991 ریال');
   assert.equal(values(2).BALANCE, values(2).PRICE);
   const link = 'https://example.invalid/pay/123456789';
-  sms.sendPaymentLink(phone, {store, amount: 500, link});
+  sms.sendPaymentLink(phone, { store, amount: 500, link });
   assert.equal(values(3).LINK, link);
   assert.equal(values(3).STORE, values(0).STORE);
   const text = 'متن کامل اطلاع‌رسانی تراکنش و پیگیری';
@@ -629,11 +750,67 @@ test('verify shortens only long labels, preserving Persian clusters and protecte
   reject = true;
   await assert.rejects(sms.sendPhoneChangeOtp(phone, '654321', '09350001111'));
   assert.equal(calls[5].mobile, phone);
-  assert.deepEqual(values(5), {CODE: '654321', NEWPHONE: '09350001111'});
+  assert.deepEqual(values(5), { CODE: '654321', NEWPHONE: '09350001111' });
   assert.equal(logs.length, 2);
-  for (const log of logs) assert.match(log, /^template=\d+ parameter=(CODE|NEWPHONE) length=(6|11)$/);
+  for (const log of logs)
+    assert.match(log, /^template=\d+ parameter=(CODE|NEWPHONE) length=(6|11)$/);
   process.env.SMS_MODE = 'console';
   await sms.sendOtp(phone, '654321');
   assert.equal(calls.length, 6);
   assert.equal(logs.length, 2);
+});
+
+import { templates, verifyPayload } from '../src/app/auth/tourism-sms';
+test('tourism notices use only Verify with short reference and exact rials', async () => {
+  const original = globalThis.fetch,
+    env = process.env;
+  const calls: any[] = [];
+  try {
+    process.env = { ...env, SMS_MODE: 'smsir', SMSIR_API_KEY: 'mock' };
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, ...JSON.parse(String(options?.body)) });
+      return Response.json({ status: 1 });
+    };
+    const service = new SmsService();
+    for (const event of Object.keys(templates) as (keyof typeof templates)[]) {
+      delete process.env['SMSIR_' + event + '_TEMPLATE_ID'];
+      service.notifyTourism('09120000000', {
+        event,
+        ref: 'A'.repeat(36),
+        amount: 0n,
+      });
+    }
+    await flushMicrotasks();
+    assert.deepEqual(
+      calls.map((c) => c.templateId),
+      [
+        849358, 122360, 538731, 176134, 357669, 642016, 217728, 294522, 427929,
+        796195, 970206, 431718, 267169,
+      ],
+    );
+    for (const c of calls) {
+      assert.equal(c.url, 'https://api.sms.ir/v1/send/verify');
+      const extra = [357669, 970206].includes(c.templateId)
+        ? 'FEE'
+        : [538731, 642016, 427929, 431718].includes(c.templateId)
+          ? 'AMOUNT'
+          : null;
+      assert.deepEqual(c.parameters, [
+        { name: 'REF', value: 'A'.repeat(24) },
+        ...(extra ? [{ name: extra, value: '0 ریال' }] : []),
+      ]);
+    }
+    process.env.SMSIR_HOTEL_QUOTE_TEMPLATE_ID = '100';
+    const n = { event: 'HOTEL_QUOTE' as const, ref: 'REF', amount: 25000n };
+    assert.equal(verifyPayload(n)?.templateId, 100);
+    assert.equal(verifyPayload(n)?.parameters[1].value, '25000 ریال');
+    assert.equal(verifyPayload({ ...n, amount: -1 }), null);
+    process.env.SMS_MODE = 'console';
+    service.notifyTourism('09120000000', n);
+    await flushMicrotasks();
+    assert.equal(calls.length, 13);
+  } finally {
+    globalThis.fetch = original;
+    process.env = env;
+  }
 });

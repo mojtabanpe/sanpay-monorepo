@@ -141,11 +141,20 @@ test('decideCancellation: status -1 (rejected booking) refunds full amount unles
 
   // اگر در changesLog مبلغ برگشتی صریح آمده باشد از همان منطق تطابق مبلغ استفاده می‌شود
   const withExplicitReturn = decideCancellation(
-    { ...cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }), status: -1 },
+    {
+      ...cancelReport({
+        totalReturnToCustomer: 700,
+        totalCustomerPenalty: 300,
+      }),
+      status: -1,
+    },
     1000n,
   );
   assert.equal(withExplicitReturn.kind, 'refund');
-  assert.equal(withExplicitReturn.kind === 'refund' && withExplicitReturn.refund, 700n);
+  assert.equal(
+    withExplicitReturn.kind === 'refund' && withExplicitReturn.refund,
+    700n,
+  );
 
   // مبلغ بیش از مبلغ رزرو یا منفی در changesLog → review (هرگز بیش‌پرداخت نمی‌شود)
   assert.equal(
@@ -184,14 +193,21 @@ test('decideCancellation: status -1 (rejected booking) refunds full amount unles
 
 test('employee-facing statusNote never exposes supplier or gateway names (including legacy DB notes)', () => {
   // خروجی‌های مستقیم decideCancellation نباید نام هیچ تأمین‌کننده‌ای داشته باشند
-  const forbidden = /هتل‌?یار|اقامت\s*[۲2][۴4]|تومن|hotelyar|worldgds|eghamat|\bgrs\b|toman/i;
+  const forbidden =
+    /هتل‌?یار|اقامت\s*[۲2][۴4]|تومن|hotelyar|worldgds|eghamat|\bgrs\b|toman/i;
   for (const decision of [
     decideCancellation({ reservationId: 1, status: -1 }, 1000n),
     decideCancellation(cancelReport({ totalReturnToCustomer: 1000 }), 1000n),
-    decideCancellation(cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }), 1000n),
+    decideCancellation(
+      cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }),
+      1000n,
+    ),
     decideCancellation(cancelReport({}), 1000n),
     decideCancellation(cancelReport({ totalReturnToCustomer: 5000 }), 1000n),
-    decideCancellation(cancelReport({ totalReturnToCustomer: 500 }, [1, 2]), 1000n),
+    decideCancellation(
+      cancelReport({ totalReturnToCustomer: 500 }, [1, 2]),
+      1000n,
+    ),
   ]) {
     if ('reason' in decision) {
       assert.equal(forbidden.test(decision.reason), false, decision.reason);
@@ -216,7 +232,9 @@ test('employee-facing statusNote never exposes supplier or gateway names (includ
     'رزرو از سمت هتل رد شد',
   );
   assert.equal(
-    sanitizeEmployeeStatusNote('خطای درگاه تومن / TomanPay / WorldGDS / GRS / Hotelyar'),
+    sanitizeEmployeeStatusNote(
+      'خطای درگاه تومن / TomanPay / WorldGDS / GRS / Hotelyar',
+    ),
     'خطای درگاه پرداخت / درگاه پرداخت / هتل / هتل / هتل',
   );
   // واحد پول «تومان» حفظ می‌شود
@@ -262,11 +280,19 @@ test('employee-facing statusNote never exposes supplier or gateway names (includ
 test('decideCancellation: confirmed booking cancel requires status 1 + totalNights 0; remaining nights → partial review', () => {
   // تشخیص status 1 + totalNights 0 (عددی و رشته‌ای)
   assert.equal(
-    statusSaysConfirmedFullCancel({ reservationId: 1, status: 1, totalNights: 0 }),
+    statusSaysConfirmedFullCancel({
+      reservationId: 1,
+      status: 1,
+      totalNights: 0,
+    }),
     true,
   );
   assert.equal(
-    statusSaysConfirmedFullCancel({ reservationId: 1, status: '1', totalNights: '0' }),
+    statusSaysConfirmedFullCancel({
+      reservationId: 1,
+      status: '1',
+      totalNights: '0',
+    }),
     true,
   );
   assert.equal(
@@ -295,7 +321,10 @@ test('decideCancellation: confirmed booking cancel requires status 1 + totalNigh
   ] as const) {
     const withPenalty = decideCancellation(
       {
-        ...cancelReport({ totalReturnToCustomer: 700, totalCustomerPenalty: 300 }),
+        ...cancelReport({
+          totalReturnToCustomer: 700,
+          totalCustomerPenalty: 300,
+        }),
         status,
         totalNights,
       },
@@ -327,14 +356,28 @@ test('decideCancellation: confirmed booking cancel requires status 1 + totalNigh
 
   // status: 1 + totalNights > 0 + عملیات کنسلی در changesLog → لغو جزئی → review
   for (const report of [
-    { ...cancelReport({ totalReturnToCustomer: 500 }), status: 1, totalNights: 2 },
-    { ...cancelReport({ totalReturnToCustomer: 1000 }), status: '1', totalNights: '1' },
+    {
+      ...cancelReport({ totalReturnToCustomer: 500 }),
+      status: 1,
+      totalNights: 2,
+    },
+    {
+      ...cancelReport({ totalReturnToCustomer: 1000 }),
+      status: '1',
+      totalNights: '1',
+    },
     {
       reservationId: 1,
       status: 1,
       totalNights: 2,
       changesLog: [
-        { changeId: 8, detail: { price: { totalReturnToCustomer: 500 }, changes: [{ operation: 1 }] } },
+        {
+          changeId: 8,
+          detail: {
+            price: { totalReturnToCustomer: 500 },
+            changes: [{ operation: 1 }],
+          },
+        },
         { changeId: 9, detail: { price: {}, changes: [{ operation: 2 }] } },
       ],
     },
@@ -397,7 +440,12 @@ function createDb() {
       findUnique: async ({ where, include }: any) => {
         const row = cancelRequests.get(where.id);
         return row
-          ? { ...row, ...(include?.booking && { booking: { provider: bookings.get(row.bookingId)?.provider } }) }
+          ? {
+              ...row,
+              ...(include?.booking && {
+                booking: { provider: bookings.get(row.bookingId)?.provider },
+              }),
+            }
           : null;
       },
       updateMany: async ({ where, data }: any) => {
@@ -876,7 +924,10 @@ test('http report: sends v6.3 reserveId/externalId payload and parses documented
   // تست سطح HTTP (fetch) با envelope رسمی v6.3
   const origFetch = globalThis.fetch;
   const sent: { url: string; body: Record<string, unknown> }[] = [];
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = (async (
+    url: string | URL | Request,
+    init?: RequestInit,
+  ) => {
     sent.push({
       url: String(url),
       body: JSON.parse(String(init?.body ?? '{}')),
@@ -1295,64 +1346,109 @@ test('pending sync: atomic confirmation/rejection, no second SMS or credit after
     const sent: string[] = [];
     db.employee = { findUnique: async () => ({ phone: '09120000000' }) };
     const { webhook } = services(db);
-    (webhook as any).sms = { notifyPlainText: (_: string, text: string) => sent.push(text) };
-    const report = { reservationId: 777, status, totalNights: status === -1 ? '' : '1' };
-    const sync = new HotelyarStatusSync(db, { report: async () => report } as any, webhook);
+    (webhook as any).sms = {
+      notifyTourism: (_: string, n: any) => sent.push(n.event),
+    };
+    const report = {
+      reservationId: 777,
+      status,
+      totalNights: status === -1 ? '' : '1',
+    };
+    const sync = new HotelyarStatusSync(
+      db,
+      { report: async () => report } as any,
+      webhook,
+    );
     const snapshot = { ...db.bookings.get('b1') };
-    assert.equal((await sync.syncBooking(snapshot, false)).result, 'would-apply');
+    assert.equal(
+      (await sync.syncBooking(snapshot, false)).result,
+      'would-apply',
+    );
     assert.equal(sent.length, 0);
-    const results = await Promise.all([sync.syncBooking(snapshot, true), sync.syncBooking(snapshot, true)]);
-    assert.equal(results.filter(r => r.result === 'applied').length, 1);
+    const results = await Promise.all([
+      sync.syncBooking(snapshot, true),
+      sync.syncBooking(snapshot, true),
+    ]);
+    assert.equal(results.filter((r) => r.result === 'applied').length, 1);
     await webhook.handle({
       action: status === -1 ? 'reserve_reject' : 'reserve',
       detail: { reservationId: 777, report },
     });
     assert.equal(sent.length, 1);
-    assert.match(sent[0], status === -1 ? /رد شد/ : /تأیید و قطعی شد/);
-    assert.equal(db.bookings.get('b1').status, status === -1 ? 'REJECTED' : 'CONFIRMED');
-    assert.equal(db.bookings.get('b1').refundedAmount, status === -1 ? 1000n : null);
+    assert.match(sent[0], status === -1 ? /HOTEL_REJECTED/ : /HOTEL_CONFIRMED/);
+    assert.equal(
+      db.bookings.get('b1').status,
+      status === -1 ? 'REJECTED' : 'CONFIRMED',
+    );
+    assert.equal(
+      db.bookings.get('b1').refundedAmount,
+      status === -1 ? 1000n : null,
+    );
     assert.equal(refunds(db).length, status === -1 ? 2 : 0);
   }
 });
 
 test('pending confirmation requires active nights and a clear positive status', async () => {
-  for (const report of [{status:1}, {status:1,totalNights:''}, {status:0,totalNights:2}, {status:1,totalNights:-1}]) {
+  for (const report of [
+    { status: 1 },
+    { status: 1, totalNights: '' },
+    { status: 0, totalNights: 2 },
+    { status: 1, totalNights: -1 },
+  ]) {
     const db = createDb();
     seedMixed(db);
-    const { sync } = services(db, {reservationId:777,...report});
+    const { sync } = services(db, { reservationId: 777, ...report });
     await sync.syncBooking(db.bookings.get('b1'), true);
     assert.equal(db.bookings.get('b1').status, 'PENDING');
     assert.deepEqual(refunds(db), []);
   }
 });
 
-test('employee refresh is owner scoped and shares the 60s limit with polling', async t => {
+test('employee refresh is owner scoped and shares the 60s limit with polling', async (t) => {
   const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = {...env, GDS_MODE:'mock', SMS_MODE:'console', HOTELYAR_STATUS_SYNC:'apply'};
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = {
+    ...env,
+    GDS_MODE: 'mock',
+    SMS_MODE: 'console',
+    HOTELYAR_STATUS_SYNC: 'apply',
+  };
   const db = createDb();
   seedMixed(db);
   db.bookings.get('b1').checkin = new Date('2099-01-01');
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   let calls = 0;
-  const gds = { report: async () => { calls++; return {reservationId:777,status:0}; } };
+  const gds = {
+    report: async () => {
+      calls++;
+      return { reservationId: 777, status: 0 };
+    },
+  };
   const sync = new HotelyarStatusSync(db, gds as any, services(db).webhook);
-  await sync.refresh('other','b1');
-  assert.equal(calls,0);
-  await Promise.all([sync.refresh('emp','b1'),sync.refresh('emp','b1'),sync.pollPending()]);
+  await sync.refresh('other', 'b1');
+  assert.equal(calls, 0);
+  await Promise.all([
+    sync.refresh('emp', 'b1'),
+    sync.refresh('emp', 'b1'),
+    sync.pollPending(),
+  ]);
   now += 59_999;
-  assert.equal((await sync.refresh('emp','b1')).retryAfter,1);
-  assert.equal(calls,1);
+  assert.equal((await sync.refresh('emp', 'b1')).retryAfter, 1);
+  assert.equal(calls, 1);
   now++;
-  await sync.refresh('emp','b1');
-  assert.equal(calls,2);
+  await sync.refresh('emp', 'b1');
+  assert.equal(calls, 2);
 });
 
-test('live defaults to apply, explicit opt-out wins, mock never defaults to apply', t => {
+test('live defaults to apply, explicit opt-out wins, mock never defaults to apply', (t) => {
   const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = {...env, GDS_MODE:'live', HOTELYAR_STATUS_SYNC:''};
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = { ...env, GDS_MODE: 'live', HOTELYAR_STATUS_SYNC: '' };
   assert.equal(hotelyarSyncMode(), 'apply');
   process.env.HOTELYAR_STATUS_SYNC = 'off';
   assert.equal(hotelyarSyncMode(), 'off');
@@ -1364,33 +1460,52 @@ test('live defaults to apply, explicit opt-out wins, mock never defaults to appl
   assert.equal(hotelyarSyncMode(), 'off');
 });
 
-test('eg: only matching pending reports apply once, even with concurrent refresh', async t => {
+test('eg: only matching pending reports apply once, even with concurrent refresh', async (t) => {
   const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = {...env, GRS_MODE:'live', GDS_MODE:'live', TOURISM_PROVIDER_BOOKING:'enabled'};
-  for (const status of ['booked','definite','overbooking','rejected']) {
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = {
+    ...env,
+    GRS_MODE: 'live',
+    GDS_MODE: 'live',
+    TOURISM_PROVIDER_BOOKING: 'enabled',
+  };
+  for (const status of ['booked', 'definite', 'overbooking', 'rejected']) {
     const db = createDb();
     seedMixed(db);
     const sent: string[] = [];
-    db.employee = {findUnique: async () => ({phone:'09120000000'})};
+    db.employee = { findUnique: async () => ({ phone: '09120000000' }) };
     const { webhook } = services(db);
-    (webhook as any).sms = {notifyPlainText: (_: string, text: string) => sent.push(text)};
+    (webhook as any).sms = {
+      notifyTourism: (_: string, n: any) => sent.push(n.event),
+    };
     const row = db.bookings.get('b1');
-    Object.assign(row,{provider:'eg', payable:1000n});
-    const snapshot = {...row};
-    const details = {status, confirmation_code:'bad', agency_confirmation_code:'REF1', total_sales_price:1000};
-    const sync = new HotelyarStatusSync(db, {} as any, webhook, {reserveDetails:async()=>details} as any);
-    assert.equal((await sync.syncBooking(snapshot,true)).result,'mismatch');
-    details.confirmation_code='777';
-    details.total_sales_price=999;
-    assert.equal((await sync.syncBooking(snapshot,true)).result,'mismatch');
-    details.total_sales_price=1000;
-    const results=await Promise.all([sync.syncBooking(snapshot,true),sync.syncBooking(snapshot,true)]);
-    assert.equal(results.filter(r=>r.result==='applied').length,1);
-    const rejected = ['overbooking','rejected'].includes(status);
-    assert.equal(row.status,rejected?'REJECTED':'CONFIRMED');
-    assert.equal(row.refundedAmount,rejected?1000n:null);
-    assert.equal(sent.length,1);
+    Object.assign(row, { provider: 'eg', payable: 1000n });
+    const snapshot = { ...row };
+    const details = {
+      status,
+      confirmation_code: 'bad',
+      agency_confirmation_code: 'REF1',
+      total_sales_price: 1000,
+    };
+    const sync = new HotelyarStatusSync(db, {} as any, webhook, {
+      reserveDetails: async () => details,
+    } as any);
+    assert.equal((await sync.syncBooking(snapshot, true)).result, 'mismatch');
+    details.confirmation_code = '777';
+    details.total_sales_price = 999;
+    assert.equal((await sync.syncBooking(snapshot, true)).result, 'mismatch');
+    details.total_sales_price = 1000;
+    const results = await Promise.all([
+      sync.syncBooking(snapshot, true),
+      sync.syncBooking(snapshot, true),
+    ]);
+    assert.equal(results.filter((r) => r.result === 'applied').length, 1);
+    const rejected = ['overbooking', 'rejected'].includes(status);
+    assert.equal(row.status, rejected ? 'REJECTED' : 'CONFIRMED');
+    assert.equal(row.refundedAmount, rejected ? 1000n : null);
+    assert.equal(sent.length, 1);
   }
 });
 
@@ -1418,8 +1533,15 @@ test('eg: only a complete and valid quote may be shown', () => {
 
 test('eg: delayed room quote reaches employee list without replaying cancel', async (t) => {
   const env = process.env;
-  t.after(() => { process.env = env; });
-  process.env = { ...env, GRS_MODE: 'live', GDS_MODE: 'live', TOURISM_PROVIDER_BOOKING: 'enabled' };
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = {
+    ...env,
+    GRS_MODE: 'live',
+    GDS_MODE: 'live',
+    TOURISM_PROVIDER_BOOKING: 'enabled',
+  };
   const { db, webhook } = cancelSetup();
   const booking = db.bookings.get('b1');
   Object.assign(booking, { provider: 'eg', payable: 1000n });
@@ -1428,72 +1550,128 @@ test('eg: delayed room quote reaches employee list without replaying cancel', as
     [...db.cancelRequests.values()].map((row) => ({ ...row, booking }));
   let posts = 0;
   let reads = 0;
-  const details = { confirmation_code: '777', total_sales_price: 1000, status: 'canceling' };
+  const details = {
+    confirmation_code: '777',
+    total_sales_price: 1000,
+    status: 'canceling',
+  };
   const grs = {
-    cancel: async () => { posts++; return details; },
+    cancel: async () => {
+      posts++;
+      return details;
+    },
     reserveDetails: async () => {
       reads++;
-      return { ...details, rooms: [{ total_cancellation_fee: 40 }, { total_cancellation_fee: 60 }] };
+      return {
+        ...details,
+        rooms: [{ total_cancellation_fee: 40 }, { total_cancellation_fee: 60 }],
+      };
     },
   };
-  const service = new HotelCancelService(db, webhook, undefined, grs as any);
+  const sent: any[] = [];
+  db.employee = { findUnique: async () => ({ phone: '09120000000' }) };
+  const service = new HotelCancelService(
+    db,
+    webhook,
+    { notifyTourism: (_: string, n: any) => sent.push(n) } as any,
+    grs as any,
+  );
   const initial = await service.request('emp', 'b1');
   assert.equal(initial.autoUpdate, true);
   assert.equal(initial.penalty, undefined);
   await Promise.all([service.reconcileRequests(), service.reconcileRequests()]);
   assert.equal(posts, 1);
   assert.equal(reads, 1);
+  await service.reconcileRequests();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    sent.map((n) => n.event),
+    ['HOTEL_CANCEL_REQUESTED', 'HOTEL_QUOTE'],
+  );
+  assert.equal(sent[1].amount, 100n);
   assert.equal(toCancelInfo([...db.cancelRequests.values()][0])?.penalty, 100);
   assert.equal(booking.status, 'CANCEL_REQUESTED');
   assert.equal(refunds(db).length, 0);
 });
 
-test('eg: employee sees fee, stale fee is blocked, accept or decline once', async t => {
+test('eg: employee sees fee, stale fee is blocked, accept or decline once', async (t) => {
   const env = process.env;
-  t.after(()=>{ process.env=env; });
-  process.env = {...env, GRS_MODE:'live', GDS_MODE:'live', TOURISM_PROVIDER_BOOKING:'enabled'};
-  for (const accept of [true,false]) {
-    const {db,webhook}=cancelSetup();
-    const booking=db.bookings.get('b1');
-    Object.assign(booking,{provider:'eg',payable:1000n});
-    const current=()=>[...db.cancelRequests.values()][0];
-    db.hotelCancelRequest.findUniqueOrThrow=db.hotelCancelRequest.findUnique;
-    db.hotelCancelRequest.findFirst=async({where}:any)=> {
-      const {booking:filter,...rest}=where;
-      return matches(current(),rest) && matches(booking,filter)?{...current(),booking}:null;
+  t.after(() => {
+    process.env = env;
+  });
+  process.env = {
+    ...env,
+    GRS_MODE: 'live',
+    GDS_MODE: 'live',
+    TOURISM_PROVIDER_BOOKING: 'enabled',
+  };
+  for (const accept of [true, false]) {
+    const { db, webhook } = cancelSetup();
+    const booking = db.bookings.get('b1');
+    Object.assign(booking, { provider: 'eg', payable: 1000n });
+    const current = () => [...db.cancelRequests.values()][0];
+    db.hotelCancelRequest.findUniqueOrThrow = db.hotelCancelRequest.findUnique;
+    db.hotelCancelRequest.findFirst = async ({ where }: any) => {
+      const { booking: filter, ...rest } = where;
+      return matches(current(), rest) && matches(booking, filter)
+        ? { ...current(), booking }
+        : null;
     };
-    const d={confirmation_code:'777',total_sales_price:1000,total_canellation_fee:200,status:'canceling'};
-    let calls=0;
-    const grs={
-      cancel:async()=>d, reserveDetails:async()=>d,
-      acceptCancel:async()=>{calls++;return {...d,status:'canceled'};},
-      rejectCancel:async()=>{calls++;return {...d,status:'cancellation_rejected'};},
+    const d = {
+      confirmation_code: '777',
+      total_sales_price: 1000,
+      total_canellation_fee: 200,
+      status: 'canceling',
     };
-    const service=new HotelCancelService(db,webhook,undefined,grs as any);
-    const quote=await service.request('emp','b1');
-    assert.equal(quote.penalty,200);
-    assert.equal(quote.autoUpdate,true);
-    assert.equal(refunds(db).length,0);
-    await rejects(()=>service.decide('other','b1',accept,200,quote.createdAt),409);
-    await rejects(()=>service.decide('emp','b1',accept,0,quote.createdAt),409);
-    assert.equal(calls,0);
-    const decide=()=>service.decide('emp','b1',accept,200,quote.createdAt);
-    await Promise.allSettled([decide(),decide()]);
-    assert.equal(calls,1);
-    assert.equal(booking.status,accept?'CANCELED':'CONFIRMED');
-    assert.equal(booking.refundedAmount,accept?800n:null);
+    let calls = 0;
+    const grs = {
+      cancel: async () => d,
+      reserveDetails: async () => d,
+      acceptCancel: async () => {
+        calls++;
+        return { ...d, status: 'canceled' };
+      },
+      rejectCancel: async () => {
+        calls++;
+        return { ...d, status: 'cancellation_rejected' };
+      },
+    };
+    const service = new HotelCancelService(db, webhook, undefined, grs as any);
+    const quote = await service.request('emp', 'b1');
+    assert.equal(quote.penalty, 200);
+    assert.equal(quote.autoUpdate, true);
+    assert.equal(refunds(db).length, 0);
+    await rejects(
+      () => service.decide('other', 'b1', accept, 200, quote.createdAt),
+      409,
+    );
+    await rejects(
+      () => service.decide('emp', 'b1', accept, 0, quote.createdAt),
+      409,
+    );
+    assert.equal(calls, 0);
+    const decide = () =>
+      service.decide('emp', 'b1', accept, 200, quote.createdAt);
+    await Promise.allSettled([decide(), decide()]);
+    assert.equal(calls, 1);
+    assert.equal(booking.status, accept ? 'CANCELED' : 'CONFIRMED');
+    assert.equal(booking.refundedAmount, accept ? 800n : null);
   }
 });
 
-test('ordinary hold rejection throws to UPG for a full refund',async()=>{
-  const db=createDb();
-  seedMixed(db,'HOLD');
-  const service=Object.create(TourismService.prototype);
-  service.prisma=db;
-  service.logger={error:()=>undefined};
-  service.providers={byKey:()=>({confirm:async()=>({status:'REJECTED'})})};
-  await assert.rejects(service.finalizeHold('b1','eg','777'),{name:'HotelHoldRejected'});
-  assert.equal(await service.finalizeHold('b1','eg','777'),'REJECTED');
-  assert.equal(db.bookings.get('b1').status,'REJECTED');
-  assert.equal(db.bookings.get('b1').refundedAmount,1000n);
+test('ordinary hold rejection throws to UPG for a full refund', async () => {
+  const db = createDb();
+  seedMixed(db, 'HOLD');
+  const service = Object.create(TourismService.prototype);
+  service.prisma = db;
+  service.logger = { error: () => undefined };
+  service.providers = {
+    byKey: () => ({ confirm: async () => ({ status: 'REJECTED' }) }),
+  };
+  await assert.rejects(service.finalizeHold('b1', 'eg', '777'), {
+    name: 'HotelHoldRejected',
+  });
+  assert.equal(await service.finalizeHold('b1', 'eg', '777'), 'REJECTED');
+  assert.equal(db.bookings.get('b1').status, 'REJECTED');
+  assert.equal(db.bookings.get('b1').refundedAmount, 1000n);
 });

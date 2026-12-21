@@ -1,4 +1,5 @@
 /// <reference lib="es2022.intl" />
+import { verifyPayload, type TourismNotice } from './tourism-sms';
 import {
   Injectable,
   Logger,
@@ -448,6 +449,15 @@ export class SmsService {
   }
 
   /** ارسال بدون انتظار: پیامکِ اطلاع‌رسانی نباید درخواست اصلی را fail کند */
+  notifyTourism(phone: string, notice: TourismNotice): void {
+    const payload = verifyPayload(notice);
+    if (!payload) {
+      this.logger.warn('Invalid tourism SMS parameters');
+      return;
+    }
+    this.notify(phone, payload.templateId, payload.parameters);
+  }
+
   private notify(
     phone: string,
     templateId: number,

@@ -204,7 +204,7 @@ export function notifyEmployeeSms(
   prisma: EmployeePhoneLookup,
   sms: SmsService | undefined,
   employeeId: string,
-  messageText: string,
+  messageText: string | import('./tourism-sms').TourismNotice,
 ): void {
   if (!sms || !employeeId || !prisma.employee?.findUnique) {
     console.warn('SMS skipped: missing service or employee lookup');
@@ -218,7 +218,9 @@ export function notifyEmployeeSms(
         console.warn('SMS skipped: missing employee phone');
         return;
       }
-      sms.notifyPlainText(phone, messageText);
+      if (typeof messageText === 'string')
+        sms.notifyPlainText(phone, messageText);
+      else sms.notifyTourism(phone, messageText);
     })
     .catch(() => console.warn('SMS employee lookup or dispatch failed'));
 }

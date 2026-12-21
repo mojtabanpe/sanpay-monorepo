@@ -1,3 +1,4 @@
+import { tourismSms } from '../auth/tourism-sms';
 import {
   BadRequestException,
   Injectable,
@@ -30,11 +31,7 @@ import { HotelHoldRejected } from '../upg/hotel-hold-rejected';
 import { randomInt } from 'node:crypto';
 import { PaymentIntent } from '../../generated/prisma/client';
 import { SmsService } from '../auth/sms.service';
-import {
-  hotelConfirmedSms,
-  hotelPendingSms,
-  notifyEmployeeSms,
-} from '../auth/status-sms';
+import { notifyEmployeeSms } from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
 import {
@@ -515,30 +512,19 @@ export class TourismService {
       });
     }
 
-    const finalAmount = saving > 0n ? BigInt(quote.amount) : booking.amount;
     if (finalStatus === 'CONFIRMED') {
       notifyEmployeeSms(
         this.prisma,
         this.sms,
         booking.employeeId,
-        hotelConfirmedSms({
-          hotelName: booking.hotelName,
-          referenceNo: booking.referenceNo,
-          amount: finalAmount,
-          saving,
-        }),
+        tourismSms('HOTEL_CONFIRMED', booking.referenceNo),
       );
     } else if (finalStatus === 'PENDING') {
       notifyEmployeeSms(
         this.prisma,
         this.sms,
         booking.employeeId,
-        hotelPendingSms({
-          hotelName: booking.hotelName,
-          referenceNo: booking.referenceNo,
-          amount: finalAmount,
-          saving,
-        }),
+        tourismSms('HOTEL_PENDING', booking.referenceNo),
       );
     }
   }
