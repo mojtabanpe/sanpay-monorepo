@@ -34,6 +34,12 @@ test('real Nest route: validation, 429, safe 5xx filter and no reporting 4xx', a
   await app.listen(0, '127.0.0.1');
   t.after(() => app.close());
   const root = await app.getUrl();
+  const config = await fetch(root + '/api/monitor/web');
+  assert.equal(config.status, 200);
+  assert.equal(config.headers.get('cache-control'), 'no-store');
+  const flags = await config.json();
+  assert.deepEqual(Object.keys(flags).sort(), ['admin', 'employee', 'store']);
+  assert.ok(Object.values(flags).every((value) => typeof value === 'boolean'));
   const post = (body: unknown) =>
     fetch(root + '/api/monitor/errors?private=PRIVATE', {
       method: 'POST',
@@ -52,6 +58,7 @@ test('real Nest route: validation, 429, safe 5xx filter and no reporting 4xx', a
   for (const extra of [
     { path: '/home?PRIVATE' },
     { stack: 'PRIVATE' },
+    { frames: [{ filename: 'PRIVATE.js', lineno: 3, colno: 4 }] },
     { message: 'PRIVATE' },
     { version: 'PRIVATE' },
     { app: 'api' },
@@ -71,16 +78,16 @@ test('real Nest route: validation, 429, safe 5xx filter and no reporting 4xx', a
     code: 'HTTP_503',
   });
   assert.ok(!JSON.stringify(events).includes('PRIVATE'));
-  for (let i = 8; i < 30; i++) assert.equal(await post(event), 202);
+  for (let i = 9; i < 30; i++) assert.equal(await post(event), 202);
   assert.equal(await post(event), 429);
 });
 test('delivery is server-only, credential-free URL and no redirects', async (t) => {
-  const previous = process.env.GLITCHTIP_DSN;
+  const previous = process.env.GLITCHTIP_APP_DSN;
   const key = 'example'.repeat(4);
   const dsn = 'https://' + key + '@glitch.sanpai.ir/23';
   t.after(() => {
-    if (previous === undefined) delete process.env.GLITCHTIP_DSN;
-    else process.env.GLITCHTIP_DSN = previous;
+    if (previous === undefined) delete process.env.GLITCHTIP_APP_DSN;
+    else process.env.GLITCHTIP_APP_DSN = previous;
   });
   assert.throws(() => destination(dsn.replace('.ir', '.ir.invalid')));
   assert.throws(() => destination(dsn.replace('https', 'http')));
@@ -89,7 +96,7 @@ test('delivery is server-only, credential-free URL and no redirects', async (t) 
     'fetch',
     async () => new Response(null, { status: 200 }),
   );
-  process.env.GLITCHTIP_DSN = dsn;
+  process.env.GLITCHTIP_APP_DSN = dsn;
   await new Reports().send({
     app: 'employee',
     version: '1.0.29',
@@ -101,6 +108,7 @@ test('delivery is server-only, credential-free URL and no redirects', async (t) 
   assert.equal(url, 'https://glitch.sanpai.ir/api/23/store/');
   assert.equal(opts.redirect, 'error');
   assert.ok(!opts.body.includes(key));
+  assert.equal(JSON.parse(opts.body).environment, 'production-app');
   assert.equal(JSON.parse(opts.body).message, 'web CHUNK');
 });
 
@@ -126,4 +134,65 @@ test('absent DSN is silent and sends nothing', async (t) => {
   });
   assert.equal(warn.mock.callCount(), 0);
   assert.equal(request.mock.callCount(), 0);
+});
+
+test('web settings are boolean only and never fall back to server DSN', async (t) => {
+  const reports = new Reports();
+  const controller = new MonitorController(reports);
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response());
+  const names = [
+    'GLITCHTIP_APP_DSN',
+    'GLITCHTIP_STORE_DSN',
+    'GLITCHTIP_DASHBOARD_DSN',
+    'GLITCHTIP_DSN',
+  ];
+  for (const [i, name] of names.entries()) {
+    const old = process.env[name];
+    t.after(() => {
+      if (old === undefined) delete process.env[name];
+      else process.env[name] = old;
+    });
+    process.env[name] = 'https://examplekey@glitch.sanpai.ir/' + (i + 1);
+  }
+  assert.deepEqual(controller.web(), {
+    employee: true,
+    store: true,
+    admin: true,
+  });
+  const base = {
+    kind: 'web',
+    version: '1.0.39',
+    path: 'other',
+    code: 'TYPE',
+    frames: [{ filename: 'main.js' as const, lineno: 2, colno: 3 }],
+  } as const;
+  for (const app of ['employee', 'store', 'admin'] as const) {
+    await reports.send({ ...base, frames: [...base.frames], app });
+  }
+  assert.deepEqual(
+    mock.mock.calls.map(({ arguments: [url, opts] }) => [
+      url,
+      JSON.parse(opts.body).environment,
+    ]),
+    [
+      ['https://glitch.sanpai.ir/api/1/store/', 'production-app'],
+      ['https://glitch.sanpai.ir/api/2/store/', 'production-store'],
+      ['https://glitch.sanpai.ir/api/3/store/', 'production-dashboard'],
+    ],
+  );
+  assert.deepEqual(
+    JSON.parse(mock.mock.calls[0].arguments[1].body).exception.values[0]
+      .stacktrace.frames,
+    base.frames,
+  );
+  delete process.env.GLITCHTIP_APP_DSN;
+  process.env.GLITCHTIP_STORE_DSN = 'http://examplekey@glitch.sanpai.ir/2';
+  process.env.GLITCHTIP_DASHBOARD_DSN = '';
+  assert.deepEqual(controller.web(), {
+    employee: false,
+    store: false,
+    admin: false,
+  });
+  await reports.send({ ...base, frames: [], app: 'employee' });
+  assert.equal(mock.mock.callCount(), 3);
 });
