@@ -23,6 +23,10 @@ void fail(Issue issue) {
 }
 
 void main() {
+  runZonedGuarded(_start, (_, _) => fail(Issue.asyncError));
+}
+
+void _start() {
   WidgetsFlutterBinding.ensureInitialized();
   FlutterError.onError = (_) => fail(Issue.flutter);
   PlatformDispatcher.instance.onError = (_, _) {
@@ -202,7 +206,7 @@ class _ShellState extends State<Shell> {
       }
       final agent = await controller.getUserAgent();
       await controller.setUserAgent(
-        '${agent ?? "Android"} SanpayNative/1.0.29',
+        '${agent ?? "Android"} SanpayNative/$nativeVersion',
       );
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await controller.setNavigationDelegate(

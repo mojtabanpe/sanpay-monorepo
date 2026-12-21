@@ -27,3 +27,19 @@
 با فعال بودن نشانگر GlitchTip و استقرار دوبارهٔ API، صفحه را تازه کنید. پاسخ `GET /api/monitor/web` فقط وضعیت فعال بودن employee و store و admin را نشان می‌دهد. مقدار خالی هر پنل را مستقل خاموش می‌کند. در استیج هر سه مقدار خالی می‌مانند. `GLITCHTIP_DSN` فقط برای API و کلاینت بومی است.
 
 مرورگر فقط با API همان مبدأ ارتباط می‌گیرد. نیازی به باز کردن CORS یا تغییر CSP نیست. API باید به مقصد HTTPS با گواهی معتبر دسترسی داشته باشد. متن خطا، نام تابع، آدرس و هدرهای مرورگر ارسال نمی‌شوند. فقط نوع خطا، دستهٔ مسیر، وضعیت اتصال، نسخه، پنل و حداکثر شش موقعیت عددی در فایل‌های شناخته‌شده ثبت می‌شود.
+
+## Flutter و APK
+
+برای پروژهٔ `sanpay-flutter` یک فایل JSON خارج از مخزن با کلید `GLITCHTIP_DSN` و مقدار DSN عمومی HTTPS پروژه روی `glitch.sanpai.ir` بسازید. این مقدار در APK قابل استخراج است. هیچ رمز، توکن یا تنظیم دیگری در فایل نگذارید.
+
+برای ساخت هر دو APK با پیش‌نیازهای [راهنمای امضا](../../native/README.md) از ریشهٔ مخزن اجرا کنید.
+
+```sh
+cd native
+flutter pub get
+GLITCHTIP_DEFINE_FILE="$HOME/sanpay-flutter.json" ./sign.sh
+```
+
+برای ساخت مستقیم هم می‌توانید به دستور `flutter build apk --release --flavor store` گزینهٔ `--dart-define-from-file="$HOME/sanpay-flutter.json"` اضافه کنید. نسخهٔ کارمند به `--flavor employee` و `--dart-define=PAYMENT_HOST=$PAYMENT_HOST` نیاز دارد.
+
+در استیج فایل را ندهید. بدون DSN معتبر، در debug و profile یا با `GLITCHTIP_ENVIRONMENT` غیر از `production`، ارسال خاموش است. SDK دارت فقط کد ثابت خطا، نوع اپ، نسخه و دستهٔ صفحه را مستقیم ارسال می‌کند. مسیر قبلی API برای APKهای قدیمی باقی می‌ماند.
