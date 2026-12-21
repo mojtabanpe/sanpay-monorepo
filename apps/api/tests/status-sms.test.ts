@@ -227,6 +227,7 @@ test('HotelCancelService & TourismWebhookService send single SMS per transition 
     providerReserveId: '777',
     referenceNo: 'HY-777',
     hotelName: 'پارسیان',
+    createdAt: new Date(Date.now() - 900_000),
     checkin: new Date('2099-05-01T00:00:00Z'),
     amount: 10_000_000n,
     payable: 10_000_000n,

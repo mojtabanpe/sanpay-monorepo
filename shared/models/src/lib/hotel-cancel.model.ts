@@ -1,3 +1,7 @@
+export const HOTEL_CANCEL_DELAY_MS = 15 * 60_000;
+export const HOTEL_CANCEL_DELAY_MESSAGE =
+  'امکان کنسل کردن رزرو ۱۵ دقیقه پس از ثبت فعال می‌شود.';
+
 /**
  * درخواست کنسلی رزرو هتل از سمت کارمند.
  *

@@ -1127,6 +1127,7 @@ test('sync rotation wraps when the list shrinks to an exact batch boundary', asy
 function cancelSetup(checkin = '2099-01-10') {
   const db = createDb();
   seedMixed(db, 'CONFIRMED');
+  db.bookings.get('b1').createdAt = new Date(Date.now() - 900_000);
   db.bookings.get('b1').checkin = new Date(checkin);
   const { webhook } = services(db);
   const cancels = new HotelCancelService(db, webhook);
@@ -1136,6 +1137,24 @@ function cancelSetup(checkin = '2099-01-10') {
 async function rejects(fn: () => Promise<unknown>, status: number) {
   await assert.rejects(fn, (e: any) => e.getStatus?.() === status);
 }
+
+test('hotel cancellation waits 15 minutes before any side effects', async (t) => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const provider of ['hy', 'eg']) {
+    const { db, cancels } = cancelSetup();
+    const booking = db.bookings.get('b1');
+    booking.provider = provider;
+    booking.createdAt = new Date(now - 899_999);
+    await assert.rejects(() => cancels.request('emp', 'b1'), /۱۵ دقیقه/);
+    assert.equal(booking.status, 'CONFIRMED');
+    assert.equal(db.cancelRequests.size, 0);
+    if (provider === 'hy') {
+      booking.createdAt = new Date(now - 900_000);
+      assert.equal((await cancels.request('emp', 'b1')).status, 'PENDING');
+    }
+  }
+});
 
 test('cancel request: only the owner, only CONFIRMED, never after checkin', async () => {
   const { db, cancels } = cancelSetup();
