@@ -21,14 +21,8 @@ GATEWAY_CONFIG_HASH="$(sha256sum deploy/gateway.conf.template | cut -c1-16)"
 export GATEWAY_CONFIG_HASH
 
 compose_files=(-f "${compose_file}")
-if [[ -f .deploy/monitoring/enabled ]]; then
-  for file in pg_monitor_password grafana_password; do
-    [[ -s ".deploy/monitoring/$file" ]] || { echo "Missing monitoring file: $file" >&2; exit 1; }
-  done
-  mkdir -p .deploy/monitoring/logs
-  touch .deploy/monitoring/logs/metrics.log
-  compose_files+=(-f deploy/monitoring/compose.yml)
-fi
+source deploy/observability.sh
+prepare_observability
 compose() {
   docker compose --env-file "${env_file}" "${compose_files[@]}" "$@"
 }
@@ -44,3 +38,4 @@ compose up -d --remove-orphans
 compose exec -T gateway nginx -t
 compose exec -T gateway nginx -s reload
 compose ps
+start_glitchtip

@@ -26,6 +26,8 @@ services:
     env_file:
       - ${SANPAY_ENV_FILE:-.env.production}
     environment:
+      # Only the production GlitchTip overlay can opt in.
+      GLITCHTIP_DSN: ''
       PORT: 6500
       UPLOADS_DIR: /app/data/uploads
       TOMAN_LOG_DIR: /app/data/toman-logs
