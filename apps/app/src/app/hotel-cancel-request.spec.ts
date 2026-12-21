@@ -68,6 +68,29 @@ describe('hotel cancel request', () => {
 
   afterEach(() => document.body.replaceChildren());
 
+  it('enables a recent booking at 15 minutes without reloading', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { root, button, fixture, requestCancel } = await render([
+        { ...base, createdAt: new Date(Date.now() - 899_000).toISOString() },
+      ]);
+      const cancel = button('کنسل کردن رزرو', root)!;
+      expect(cancel.disabled).toBe(true);
+      expect(root.textContent).toContain('۱۵ دقیقه');
+      cancel.click();
+      expect(requestCancel).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(999);
+      fixture.detectChanges();
+      expect(cancel.disabled).toBe(true);
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(cancel.disabled).toBe(false);
+      expect(root.textContent).not.toContain('۱۵ دقیقه');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('requires explicit consent even for a zero fee and sends the quote identifier', async () => {
     const decide = vi.fn(() => of({ submitted: true }));
     const createdAt = '2026-12-20T10:00:00Z';

@@ -15,6 +15,8 @@ import {
 import {
   AdminHotelCancelRequest,
   BookingCancelRequestInfo,
+  HOTEL_CANCEL_DELAY_MS,
+  HOTEL_CANCEL_DELAY_MESSAGE,
   HotelCancelRequestStatus,
 } from '@sanpay/models';
 import { SmsService } from '../auth/sms.service';
@@ -96,6 +98,9 @@ export class HotelCancelService {
     if (!booking) throw new NotFoundException('رزرو پیدا نشد');
     if (booking.status !== 'CONFIRMED') {
       throw new ConflictException('فقط رزرو قطعی‌شده را می‌توان کنسل کرد');
+    }
+    if (Date.now() < booking.createdAt.getTime() + HOTEL_CANCEL_DELAY_MS) {
+      throw new ConflictException(HOTEL_CANCEL_DELAY_MESSAGE);
     }
     if (booking.checkin.toISOString().slice(0, 10) < tehranToday()) {
       throw new ConflictException('تاریخ ورود گذشته و رزرو قابل کنسلی نیست');

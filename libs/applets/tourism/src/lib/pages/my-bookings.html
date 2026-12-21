@@ -141,10 +141,14 @@
             variant="outline"
             size="sm"
             class="self-start"
+            [disabled]="waitingForCancel(booking)"
             (click)="askCancel(booking)"
           >
             کنسل کردن رزرو
           </button>
+          @if (waitingForCancel(booking)) {
+            <p class="text-muted-foreground text-sm">{{ delayMessage }}</p>
+          }
         }
 
         @if (booking.status === 'CONFIRMED') {

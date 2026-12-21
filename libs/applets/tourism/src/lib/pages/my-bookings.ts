@@ -1,7 +1,20 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { BookingReceipt, BookingStatus, supportTelHref } from '@sanpay/models';
+import {
+  BookingReceipt,
+  BookingStatus,
+  HOTEL_CANCEL_DELAY_MS,
+  HOTEL_CANCEL_DELAY_MESSAGE,
+  supportTelHref,
+} from '@sanpay/models';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
 import { HlmButtonImports } from '@sanpay/ui/button';
 import { HlmCardImports } from '@sanpay/ui/card';
@@ -75,7 +88,33 @@ export class MyBookingsPage {
   protected readonly busy = signal(new Set<string>());
   protected readonly refreshErrors = signal(new Set<string>());
 
+  protected readonly delayMessage = HOTEL_CANCEL_DELAY_MESSAGE;
+  private readonly now = signal(Date.now());
+
+  protected waitingForCancel(booking: BookingReceipt): boolean {
+    return this.now() < Date.parse(booking.createdAt) + HOTEL_CANCEL_DELAY_MS;
+  }
+
   constructor() {
+    // Wake only at the next eligibility boundary, including after a list refresh.
+    effect((onCleanup) => {
+      const bookings = this.bookings();
+      let timer: ReturnType<typeof setTimeout>;
+      const update = () => {
+        const now = Date.now();
+        this.now.set(now);
+        let next = Infinity;
+        for (const booking of bookings) {
+          if (booking.status !== 'CONFIRMED') continue;
+          const unlock = Date.parse(booking.createdAt) + HOTEL_CANCEL_DELAY_MS;
+          if (unlock > now) next = Math.min(next, unlock);
+        }
+        if (Number.isFinite(next)) timer = setTimeout(update, next - now);
+      };
+      update();
+      onCleanup(() => clearTimeout(timer));
+    });
+
     void this.load().then(async () => {
       for (const booking of this.bookings()) {
         if (this.destroyRef.destroyed) break;
@@ -129,6 +168,7 @@ export class MyBookingsPage {
   }
 
   protected askCancel(booking: BookingReceipt): void {
+    if (this.waitingForCancel(booking)) return;
     this.cancelError.set(null);
     this.cancelTarget.set(booking);
   }
