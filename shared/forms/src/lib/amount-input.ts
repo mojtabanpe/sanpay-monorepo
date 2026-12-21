@@ -26,6 +26,7 @@ import {
 @Directive({
   selector: 'input[sanpayAmount]',
   host: {
+    dir: 'ltr',
     inputmode: 'numeric',
     autocomplete: 'off',
     '(input)': 'onInput()',

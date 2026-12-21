@@ -84,19 +84,19 @@
       </p>
       }
       <div class="flex items-center gap-2">
-        <hlm-input-group class="min-w-0 flex-1">
+        <hlm-input-group class="min-w-0 flex-1 gap-2">
           <input
             hlmInputGroupInput
             placeholder="۰"
             [attr.aria-label]="'مبلغ کسر از ' + source.name"
-            class="text-left text-base font-semibold tabular-nums"
+            class="min-w-0 text-right text-base font-semibold tabular-nums"
             [sanpayAmount]="rialText(source)"
             (sanpayAmountChange)="onAmount(source, $event)"
             [sanpayAmountMax]="maxFor(source)"
             [readonly]="!!source.locked"
             [attr.aria-readonly]="source.locked ? 'true' : null"
           />
-          <hlm-input-group-addon align="inline-end">
+          <hlm-input-group-addon align="inline-end" class="shrink-0">
             <span hlmInputGroupText>ریال</span>
           </hlm-input-group-addon>
         </hlm-input-group>
@@ -160,7 +160,6 @@
       <div class="flex justify-between text-sm">
         <span>کارمزد خدمات بانکی</span><span>{{ toman(bankFee()) }}</span>
       </div>
-      <small>کارمزد خدمات بانکی در صورت لغو بازگردانده نمی‌شود.</small>
       }
       <div
         class="flex items-center justify-between border-t pt-3"
