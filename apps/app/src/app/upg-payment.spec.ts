@@ -68,6 +68,36 @@ describe('flight payment from credit', () => {
     return { fixture, root, payButton };
   }
 
+  it('keeps both wallet amounts LTR with the unit outside the editable value', async () => {
+    const { root, fixture } = await render({
+      ...intent,
+      amount: 300_000_000,
+      suggested: [],
+      sources: ['گردشگری', 'بن‌ها'].map((name, i) => ({
+        ...source,
+        name,
+        allocationId: 'wallet-' + i,
+        max: 150_000_000,
+      })),
+    });
+    const inputs = root.querySelectorAll('input');
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      expect(input.dir).toBe('ltr');
+      expect(input.nextElementSibling?.textContent?.trim()).toBe('ریال');
+      input.value = '۱۲۲,۰۰۰,۰۰۰';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await fixture.whenStable();
+      expect(input.value).toBe('122٬000٬000');
+      expect(input.selectionStart).toBe(input.value.length);
+      input.value = input.value.slice(0, -1);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await fixture.whenStable();
+      expect(input.value).toBe('12٬200٬000');
+      expect(input.selectionStart).toBe(input.value.length);
+    }
+  });
+
   for (const amount of [0, 1000000, 2000000]) {
     it(
       'shows bank fee only for card remainder with credit ' + amount,
@@ -83,6 +113,7 @@ describe('flight payment from credit', () => {
         expect(root.textContent?.includes('کارمزد خدمات بانکی')).toBe(
           amount < 2000000,
         );
+        expect(root.textContent).not.toContain('در صورت لغو بازگردانده');
         if (amount < 2000000) {
           expect(root.textContent).toContain('۱۱٬۰۰۰ ریال');
           expect(root.textContent).toContain('۲٬۰۱۱٬۰۰۰ ریال');

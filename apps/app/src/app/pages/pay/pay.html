@@ -155,15 +155,15 @@
         <hlm-field>
           <label hlmFieldLabel for="amount">مبلغ خرید</label>
           <div class="grid gap-2" data-pay-amount>
-            <hlm-input-group class="min-w-0 flex-1">
+            <hlm-input-group class="min-w-0 flex-1 gap-2">
               <input
                 hlmInputGroupInput
                 id="amount"
                 placeholder="۰"
-                class="text-left font-bold tabular-nums"
+                class="min-w-0 text-right font-bold tabular-nums"
                 [(sanpayAmount)]="rial"
               />
-              <hlm-input-group-addon align="inline-end">
+              <hlm-input-group-addon align="inline-end" class="shrink-0">
                 <span hlmInputGroupText>ریال</span>
               </hlm-input-group-addon>
             </hlm-input-group>
