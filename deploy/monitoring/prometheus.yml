@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 8s
+scrape_configs:
+  - job_name: sanpay-api
+    static_configs:
+      - targets: ['api:9464']
+  - job_name: sanpay-postgres
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+  - job_name: sanpay-nginx
+    static_configs:
+      - targets: ['nginxlog-exporter:4040']

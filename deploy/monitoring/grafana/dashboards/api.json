@@ -1,0 +1,141 @@
+{
+  "title": "Sanpay / API",
+  "uid": "sanpay-api",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "وضعیت جمع‌آوری متریک",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"sanpay-api\"}",
+          "legendFormat": "up",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "درخواست در ثانیه",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(sanpay_http_request_duration_seconds_count[5m])) by (route)",
+          "legendFormat": "{{route}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "زمان پاسخ صدک ۹۵",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(sanpay_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{route}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "خطاهای سرور در ثانیه",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(sanpay_http_request_duration_seconds_count{status=~\"5..\"}[5m])) by (route)",
+          "legendFormat": "{{route}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

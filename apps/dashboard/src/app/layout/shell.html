@@ -43,6 +43,14 @@
           }
         </a>
       }
+      @if (isSuperAdmin() && grafana()) {
+        <a
+          [href]="grafana()"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="hover:bg-muted rounded-xl px-3 py-2.5 text-sm transition-colors"
+        >پایش سرویس‌ها (Grafana) ↗</a>
+      }
     </nav>
 
     <hlm-separator />
