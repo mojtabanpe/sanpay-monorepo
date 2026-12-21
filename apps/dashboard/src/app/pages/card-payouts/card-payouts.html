@@ -67,7 +67,8 @@
         class="text-muted-foreground pb-3 text-sm"
         data-testid="payout-summary"
       >
-        {{ fa(total()) }} مورد — جمع {{ toman(sumAmount()) }}
+        {{ fa(total()) }} مورد · جمع خالص درخواستی {{ toman(sumAmount()) }} ·
+        جمع کارمزد درخواست‌ها {{ toman(sumBankFee()) }}
       </p>
       <div hlmTableContainer>
         <table hlmTable class="w-full">
@@ -75,7 +76,9 @@
             <tr hlmTr>
               <th hlmTh>زمان درخواست</th>
               <th hlmTh>کارمند</th>
-              <th hlmTh>مبلغ</th>
+              <th hlmTh>برداشت</th>
+              <th hlmTh>کارمزد خدمات بانکی</th>
+              <th hlmTh>خالص واریزی</th>
               <th hlmTh>کارت مقصد</th>
               <th hlmTh>وضعیت</th>
               <th hlmTh>زمان نتیجه</th>
@@ -98,6 +101,8 @@
                   {{ row.employee.nationalCode }}
                 </p>
               </td>
+              <td hlmTd>{{ toman(row.amount+row.bankFee) }}</td>
+              <td hlmTd>{{ toman(row.bankFee) }}</td>
               <td hlmTd class="font-semibold whitespace-nowrap">
                 {{ toman(row.amount) }}
               </td>
@@ -115,7 +120,7 @@
             </tr>
             } @empty {
             <tr hlmTr>
-              <td hlmTd colspan="6" class="text-muted-foreground text-center">
+              <td hlmTd colspan="8" class="text-muted-foreground text-center">
                 {{ loading() ? 'در حال بارگذاری…' : 'واریزی با این فیلتر پیدا
                 نشد.' }}
               </td>

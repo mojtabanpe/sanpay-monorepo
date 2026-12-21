@@ -59,7 +59,7 @@ export class CardRefundCard {
     () => this.summary()?.refunds.slice(0, RECENT) ?? [],
   );
   protected readonly canSubmit = computed(
-    () => (this.preview()?.amount ?? 0) > 0 && !this.busy(),
+    () => (this.preview()?.netAmount ?? 0) > 0 && !this.busy(),
   );
 
   constructor() {
@@ -96,12 +96,13 @@ export class CardRefundCard {
   }
 
   protected async submit(): Promise<void> {
-    if (!this.canSubmit()) return;
+    const plan = this.preview();
+    if (!plan || !this.canSubmit()) return;
     this.busy.set(true);
     this.error.set(null);
     try {
       this.summary.set(
-        await firstValueFrom(this.profileService.requestCardRefund()),
+        await firstValueFrom(this.profileService.requestCardRefund(plan)),
       );
       this.sheetOpen.set(false);
     } catch (caught) {

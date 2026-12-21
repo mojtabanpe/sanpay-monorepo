@@ -1560,7 +1560,7 @@ export class UpgService {
   }
 }
 
-function bankFee(): number {
+export function bankFee(): number {
   const raw = process.env.GATEWAY_BANK_FEE_RIALS?.trim() || '11000';
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))
     throw new Error('Invalid GATEWAY_BANK_FEE_RIALS');

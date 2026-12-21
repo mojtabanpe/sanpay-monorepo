@@ -76,7 +76,10 @@ export class CardPayoutAdminService {
     };
     const [total, sum, rows] = await Promise.all([
       this.prisma.gatewayRefund.count({ where }),
-      this.prisma.gatewayRefund.aggregate({ where, _sum: { amount: true } }),
+      this.prisma.gatewayRefund.aggregate({
+        where,
+        _sum: { amount: true, bankFee: true },
+      }),
       this.prisma.gatewayRefund.findMany({
         where,
         include: {
@@ -97,6 +100,7 @@ export class CardPayoutAdminService {
     ]);
     return {
       total,
+      sumBankFee: Number(sum._sum.bankFee ?? 0n),
       sumAmount: Number(sum._sum.amount ?? 0n),
       items: rows.map((row) => ({
         id: row.id,
@@ -106,6 +110,8 @@ export class CardPayoutAdminService {
           nationalCode: row.employee.nationalCode,
         },
         amount: Number(row.amount),
+        bankFee: Number(row.bankFee),
+        payoutId: row.payoutId,
         maskedCard: row.gatewayPayment.maskedCard,
         status: row.status,
         state: cardPayoutState(row.status),

@@ -187,6 +187,7 @@ const stuckRefund = {
   employeeId: 'emp-1',
   gateway: 'toman',
   amount: 40_000n,
+  bankFee: 11000n,
   status: 'SUBMITTING',
   ref: null,
 };
@@ -221,7 +222,7 @@ test('manually failed refund credits the amount back through creditBack, with th
     refundedAmount: { decrement: 40_000n },
   });
   assert.deepEqual((calls[2].args as { data: unknown }).data, {
-    cap: { increment: 40_000n },
+    cap: { increment: 51_000n },
   });
 });
 

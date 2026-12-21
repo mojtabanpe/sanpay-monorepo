@@ -128,8 +128,10 @@ test('preview groups the whole balance per destination card and writes nothing',
   ).preview('emp-1');
   assert.equal(preview.balance, 700_000);
   assert.equal(preview.amount, 700_000);
+  assert.equal(preview.bankFee, 11000);
+  assert.equal(preview.netAmount, 689000);
   assert.deepEqual(preview.cards, [
-    { maskedCard: '6037-…-1111', amount: 500_000 },
+    { maskedCard: '6037-…-1111', amount: 489_000 },
     { maskedCard: '6219-…-2222', amount: 200_000 },
   ]);
   assert.ok(
@@ -147,6 +149,7 @@ test("request('all') takes the amount from the server-side balance, not the clie
   await new CardRefundService(prisma, new GatewayRegistry()).request(
     'emp-1',
     'all',
+    { quotedAmount: 350000, quotedFee: 11000 },
   );
   const withdrawal = calls.find(
     (call) =>
@@ -173,6 +176,7 @@ test("request('all') with a balance no gateway can return is refused and moves n
     new CardRefundService(prisma, new GatewayRegistry()).request(
       'emp-1',
       'all',
+      { quotedAmount: 80000, quotedFee: 11000 },
     ),
     (error: unknown) =>
       error instanceof BadRequestException && /واحد رفاه/.test(error.message),
@@ -191,4 +195,59 @@ test('dashboard state groups: FAILED/DENIED = credited back, UNKNOWN = needs rev
   assert.equal(cardPayoutState('UNKNOWN'), 'NEEDS_REVIEW');
   assert.equal(cardPayoutState('PENDING'), 'IN_PROGRESS');
   assert.equal(cardPayoutState('SUBMITTING'), 'IN_PROGRESS');
+});
+
+test('one fee across multiple cards and exact gross debit', async () => {
+  const { prisma, calls } = fakePrisma({
+    cap: 10000000n,
+    spent: 0n,
+    payments: [
+      payment('a', 4000000n, 0n, '1111'),
+      payment('b', 6000000n, 0n, '2222'),
+    ],
+  });
+  await new CardRefundService(prisma, new GatewayRegistry()).request(
+    'emp-1',
+    10000000,
+    { quotedAmount: 10000000, quotedFee: 11000 },
+  );
+  const rows = calls
+    .filter((c) => c.op === 'gatewayRefund.create')
+    .map(
+      (c) =>
+        (
+          c.args as {
+            data: { bankFee: bigint; amount: bigint; payoutId: string };
+          }
+        ).data,
+    );
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].payoutId && rows[0].payoutId === rows[1].payoutId);
+  assert.equal(rows[0].amount + rows[1].amount, 9989000n);
+  assert.equal(rows[0].bankFee + rows[1].bankFee, 11000n);
+  const debit = calls.find((c) => c.op === 'walletAllocation.updateMany');
+  assert.deepEqual((debit?.args as { data: unknown }).data, { cap: 0n });
+});
+
+test('rejects insufficient or changed payout quote before writes', async () => {
+  for (const [amount, quotedAmount, quotedFee] of [
+    [11000, 11000, 11000],
+    [10000, 10000, 11000],
+    [80000, 79000, 11000],
+    [80000, 80000, 0],
+  ]) {
+    const { prisma, calls } = fakePrisma({
+      cap: BigInt(amount),
+      spent: 0n,
+      payments: [payment('a', 100000n, 0n, '1111')],
+    });
+    const service = new CardRefundService(prisma, new GatewayRegistry());
+    if (amount <= 11000)
+      assert.equal((await service.preview('emp-1')).netAmount, 0);
+    await assert.rejects(
+      service.request('emp-1', 'all', { quotedAmount, quotedFee }),
+      /کارمزد/,
+    );
+    assert.ok(!calls.some((c) => /create|update/.test(c.op)));
+  }
 });

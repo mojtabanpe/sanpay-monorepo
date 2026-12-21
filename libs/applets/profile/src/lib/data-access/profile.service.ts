@@ -76,8 +76,12 @@ export class ProfileService {
   }
 
   /** واریز کل مبلغ — سرور مبلغ را در همان تراکنش خودش حساب می‌کند */
-  requestCardRefund(): Observable<CardRefundSummary> {
-    const body: CardRefundInput = { all: true };
+  requestCardRefund(plan: CardRefundPreview): Observable<CardRefundSummary> {
+    const body: CardRefundInput = {
+      all: true,
+      quotedFee: plan.bankFee,
+      quotedAmount: plan.amount,
+    };
     return this.http.post<CardRefundSummary>('/api/upg/card-refunds', body);
   }
 

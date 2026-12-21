@@ -94,8 +94,8 @@
     <div hlmSheetHeader>
       <h2 hlmSheetTitle>واریز وجه به کارت بانکی</h2>
       <p hlmSheetDescription>
-        کل مبلغ به همان کارتی برمی‌گردد که با آن پرداخت کرده بودید. زمان رسیدن
-        پول به حساب به بانک شما بستگی دارد.
+        مبلغ خالص به کارت‌های خرید قبلی شما واریز می‌شود. زمان رسیدن پول به حساب
+        به بانک شما بستگی دارد.
       </p>
     </div>
 
@@ -106,11 +106,20 @@
       </p>
       } @else if (preview(); as plan) {
       <div class="flex items-center justify-between text-sm">
-        <span class="text-muted-foreground">مبلغ واریز</span>
+        <span class="text-muted-foreground">مبلغ برداشت</span>
         <span class="font-bold tabular-nums" data-testid="payout-amount"
           >{{ toman(plan.amount) }}</span
         >
       </div>
+      <div class="flex justify-between text-sm">
+        <span>کارمزد خدمات بانکی</span><span>{{ toman(plan.bankFee) }}</span>
+      </div>
+      <div class="flex justify-between font-bold">
+        <span>مبلغ خالص واریزی</span><span>{{ toman(plan.netAmount) }}</span>
+      </div>
+      @if (plan.amount <= plan.bankFee) {
+      <p role="alert">مبلغ برداشت باید بیشتر از کارمزد خدمات بانکی باشد.</p>
+      }
       <ul
         class="flex flex-col gap-2 border-t pt-3"
         style="border-color: var(--hairline)"
@@ -151,8 +160,8 @@
         [disabled]="!canSubmit()"
         (click)="submit()"
       >
-        @if (busy()) { در حال ثبت… } @else { واریز {{ toman(preview()?.amount ??
-        0) }} }
+        @if (busy()) { در حال ثبت… } @else { واریز {{ toman(preview()?.netAmount
+        ?? 0) }} }
       </button>
       <button
         type="button"
