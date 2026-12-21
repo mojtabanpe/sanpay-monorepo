@@ -108,17 +108,16 @@ export const SPLASH_ENVIRONMENT = new InjectionToken<SplashEnvironment>(
   template: `
     @if (visible()) {
       <div
-        class="fixed inset-0 z-[9999] flex items-center justify-center bg-black transition-opacity duration-300 ease-out"
+        class="fixed inset-0 z-[9999] flex items-center justify-center bg-white transition-opacity duration-300 ease-out"
         [class.opacity-0]="closing()"
         [class.pointer-events-none]="closing()"
-        role="dialog"
-        aria-modal="true"
+        role="status"
         aria-label="صفحهٔ خوش‌آمدگویی صنعت‌پی"
         data-testid="splash-overlay"
       >
         <video
           #videoEl
-          class="block h-full w-full select-none border-0 bg-black object-contain outline-none"
+          class="block h-full w-full select-none border-0 bg-white object-contain outline-none"
           src="splash.mp4"
           autoplay
           muted
@@ -128,15 +127,6 @@ export const SPLASH_ENVIRONMENT = new InjectionToken<SplashEnvironment>(
           (ended)="dismiss()"
           (error)="dismissImmediately()"
         ></video>
-        <button
-          type="button"
-          class="fixed z-10 rounded-full border border-white/25 bg-black/55 px-3.5 py-1.5 text-xs font-medium text-white/95 backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          style="top: max(16px, env(safe-area-inset-top)); inset-inline-end: 16px;"
-          data-testid="splash-skip"
-          (click)="dismiss()"
-        >
-          رد کردن
-        </button>
       </div>
     }
   `,

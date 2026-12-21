@@ -58,7 +58,9 @@ describe('SplashScreenComponent', () => {
     const overlay = fixture.nativeElement.querySelector(
       '[data-testid="splash-overlay"]',
     );
-    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    const video = fixture.nativeElement.querySelector(
+      'video',
+    ) as HTMLVideoElement;
     expect(overlay).toBeTruthy();
     expect(video).toBeTruthy();
     expect(video.getAttribute('src')).toBe('splash.mp4');
@@ -78,31 +80,35 @@ describe('SplashScreenComponent', () => {
     ).toBeNull();
   });
 
-  it('dismisses smoothly when the skip button is clicked', () => {
-    const env = createEnv();
-    const fixture = mount(env);
+  it('has no skip control or dark letterbox around the video', () => {
+    const fixture = mount(createEnv());
+    const overlay = fixture.nativeElement.querySelector(
+      '[data-testid="splash-overlay"]',
+    );
+    expect(overlay.querySelector('button')).toBeNull();
+    expect(overlay.classList.contains('bg-white')).toBe(true);
+    expect(overlay.querySelector('video').classList.contains('bg-white')).toBe(
+      true,
+    );
+  });
 
-    const skip = fixture.nativeElement.querySelector(
-      '[data-testid="splash-skip"]',
-    ) as HTMLButtonElement;
-    expect(skip?.textContent?.trim()).toBe('رد کردن');
-    skip.click();
+  it('releases the app when autoplay is denied', async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new Error('blocked'),
+    );
+    const fixture = mount(createEnv());
+    await Promise.resolve();
     fixture.detectChanges();
-
-    expect(fixture.componentInstance.closing()).toBe(true);
-    vi.advanceTimersByTime(SPLASH_FADE_MS);
-    fixture.detectChanges();
-
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="splash-overlay"]'),
-    ).toBeNull();
+    expect(fixture.nativeElement.querySelector('video')).toBeNull();
   });
 
   it('dismisses smoothly when video fires ended', () => {
     const env = createEnv();
     const fixture = mount(env);
 
-    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    const video = fixture.nativeElement.querySelector(
+      'video',
+    ) as HTMLVideoElement;
     video.dispatchEvent(new Event('ended'));
     fixture.detectChanges();
 
@@ -119,7 +125,9 @@ describe('SplashScreenComponent', () => {
     const env = createEnv();
     const fixture = mount(env);
 
-    const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
+    const video = fixture.nativeElement.querySelector(
+      'video',
+    ) as HTMLVideoElement;
     video.dispatchEvent(new Event('error'));
     fixture.detectChanges();
 
