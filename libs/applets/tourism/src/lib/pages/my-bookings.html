@@ -117,7 +117,13 @@
           } }
           @if (booking.status === 'CANCEL_REQUESTED') {
             <p class="text-(--warn-fg) text-xs leading-5" role="status">
-              درخواست کنسلی ثبت شد. برای مشاهدهٔ نتیجه صفحه را بازخوانی کنید.
+              @if (booking.cancelRequest?.penalty != null) {
+                از زمان اعلام جریمه ۱۵ دقیقه برای تأیید یا انصراف فرصت دارید. رزرو هنوز لغو نشده است.
+              } @else if (booking.cancelRequest?.autoUpdate) {
+                درخواست در حال بررسی است. نتیجه خودکار نمایش داده می‌شود. در صورت اعلام جریمه، ۱۵ دقیقه برای تصمیم‌گیری فرصت دارید.
+              } @else {
+                درخواست کنسلی ثبت شد. برای مشاهدهٔ نتیجه صفحه را بازخوانی کنید.
+              }
             </p>
           }
           @if (booking.status === 'CANCEL_REQUESTED' && booking.cancelRequest?.penalty != null) {

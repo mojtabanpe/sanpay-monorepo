@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { egPenalty } from '../src/app/tourism/eg-reservation';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -1393,6 +1394,60 @@ test('eg: only matching pending reports apply once, even with concurrent refresh
   }
 });
 
+test('eg: only a complete and valid quote may be shown', () => {
+  const { db } = cancelSetup();
+  const booking = db.bookings.get('b1');
+  Object.assign(booking, { provider: 'eg', payable: 1000n });
+  const quote = (fees: unknown[], extra = {}) =>
+    egPenalty(booking, {
+      confirmation_code: '777',
+      total_sales_price: 1000,
+      rooms: fees.map((total_cancellation_fee) => ({ total_cancellation_fee })),
+      ...extra,
+    } as any);
+  assert.equal(quote([0, 200, 300]), 500n);
+  assert.equal(quote([0]), 0n);
+  assert.equal(quote([], { total_cancellation_fee: 350 }), 350n);
+  assert.equal(quote([200], { total_canellation_fee: 300 }), 300n);
+  assert.equal(quote([200], { total_canellation_fee: -1 }), null);
+  assert.equal(quote([200], { confirmation_code: 'bad' }), null);
+  for (const fees of [[], [100, undefined], [null], [-1], [1.5], [900, 101]]) {
+    assert.equal(quote(fees), null);
+  }
+});
+
+test('eg: delayed room quote reaches employee list without replaying cancel', async (t) => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, GRS_MODE: 'live', GDS_MODE: 'live', TOURISM_PROVIDER_BOOKING: 'enabled' };
+  const { db, webhook } = cancelSetup();
+  const booking = db.bookings.get('b1');
+  Object.assign(booking, { provider: 'eg', payable: 1000n });
+  db.hotelCancelRequest.findUniqueOrThrow = db.hotelCancelRequest.findUnique;
+  db.hotelCancelRequest.findMany = async () =>
+    [...db.cancelRequests.values()].map((row) => ({ ...row, booking }));
+  let posts = 0;
+  let reads = 0;
+  const details = { confirmation_code: '777', total_sales_price: 1000, status: 'canceling' };
+  const grs = {
+    cancel: async () => { posts++; return details; },
+    reserveDetails: async () => {
+      reads++;
+      return { ...details, rooms: [{ total_cancellation_fee: 40 }, { total_cancellation_fee: 60 }] };
+    },
+  };
+  const service = new HotelCancelService(db, webhook, undefined, grs as any);
+  const initial = await service.request('emp', 'b1');
+  assert.equal(initial.autoUpdate, true);
+  assert.equal(initial.penalty, undefined);
+  await Promise.all([service.reconcileRequests(), service.reconcileRequests()]);
+  assert.equal(posts, 1);
+  assert.equal(reads, 1);
+  assert.equal(toCancelInfo([...db.cancelRequests.values()][0])?.penalty, 100);
+  assert.equal(booking.status, 'CANCEL_REQUESTED');
+  assert.equal(refunds(db).length, 0);
+});
+
 test('eg: employee sees fee, stale fee is blocked, accept or decline once', async t => {
   const env = process.env;
   t.after(()=>{ process.env=env; });
@@ -1417,6 +1472,7 @@ test('eg: employee sees fee, stale fee is blocked, accept or decline once', asyn
     const service=new HotelCancelService(db,webhook,undefined,grs as any);
     const quote=await service.request('emp','b1');
     assert.equal(quote.penalty,200);
+    assert.equal(quote.autoUpdate,true);
     assert.equal(refunds(db).length,0);
     await rejects(()=>service.decide('other','b1',accept,200,quote.createdAt),409);
     await rejects(()=>service.decide('emp','b1',accept,0,quote.createdAt),409);

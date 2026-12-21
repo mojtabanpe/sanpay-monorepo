@@ -21,7 +21,7 @@ import { HlmCardImports } from '@sanpay/ui/card';
 import { HlmAlertImports } from '@sanpay/ui/alert';
 import { HlmSheetImports } from '@sanpay/ui/sheet';
 import { HlmSkeletonImports } from '@sanpay/ui/skeleton';
-import { firstValueFrom } from 'rxjs';
+import { EMPTY, catchError, exhaustMap, firstValueFrom, timer } from 'rxjs';
 import { saveBlob } from '../data-access/pdf-download';
 import { TourismService } from '../data-access/tourism.service';
 import { TOURISM_SUPPORT_PHONE } from '../ui/support-phone';
@@ -96,6 +96,33 @@ export class MyBookingsPage {
   }
 
   constructor() {
+    // A quote can arrive after the initial response. Only read the
+    // employee list, never repeat a cancellation or a decision.
+    effect((onCleanup) => {
+      if (this.canceling() || this.loading()) return;
+      const pending = this.bookings().filter(
+        (b) => b.status === 'CANCEL_REQUESTED' && b.cancelRequest?.autoUpdate,
+      );
+      if (!pending.length) return;
+      const poll = timer(15_000, 15_000)
+        .pipe(
+          exhaustMap(() =>
+            this.tourism.myBookings().pipe(catchError(() => EMPTY)),
+          ),
+        )
+        .subscribe((latest) => {
+          if (this.canceling() || this.loading()) return;
+          this.bookings.update((rows) =>
+            rows.map((row) =>
+              pending.includes(row)
+                ? (latest.find((item) => item.id === row.id) ?? row)
+                : row,
+            ),
+          );
+        });
+      onCleanup(() => poll.unsubscribe());
+    });
+
     // Wake only at the next eligibility boundary, including after a list refresh.
     effect((onCleanup) => {
       const bookings = this.bookings();
