@@ -79,6 +79,7 @@ const unknownPayment = {
   gateway: 'toman',
   status: 'UNKNOWN',
   amount: 250_000n,
+  bankFee: 11000n,
   intent: { title: 'هتل' },
 };
 

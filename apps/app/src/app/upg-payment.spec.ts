@@ -68,6 +68,29 @@ describe('flight payment from credit', () => {
     return { fixture, root, payButton };
   }
 
+  for (const amount of [0, 1000000, 2000000]) {
+    it(
+      'shows bank fee only for card remainder with credit ' + amount,
+      async () => {
+        const { root } = await render({
+          ...intent,
+          bankFee: 11000,
+          cardAvailable: true,
+          suggested: amount
+            ? [{ allocationId: source.allocationId, amount }]
+            : [],
+        });
+        expect(root.textContent?.includes('کارمزد خدمات بانکی')).toBe(
+          amount < 2000000,
+        );
+        if (amount < 2000000) {
+          expect(root.textContent).toContain('۱۱٬۰۰۰ ریال');
+          expect(root.textContent).toContain('۲٬۰۱۱٬۰۰۰ ریال');
+        }
+      },
+    );
+  }
+
   it('enables full credit payment when the wallet exceeds the fare and cards are unavailable', async () => {
     const { payButton } = await render();
     expect(payButton().textContent).toContain('پرداخت از اعتبار');

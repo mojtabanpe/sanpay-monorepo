@@ -59,6 +59,11 @@ export class UpgPayPage {
   protected readonly overpaid = computed(
     () => this.creditTotal() > (this.intent()?.amount ?? 0),
   );
+  protected readonly bankFee = computed(() =>
+    this.cardAmount() > 0 && this.intent()?.cardAvailable
+      ? (this.intent()?.bankFee ?? 0)
+      : 0,
+  );
   protected readonly cardBlocked = computed(
     () => this.cardAmount() > 0 && !this.intent()?.cardAvailable,
   );
@@ -90,6 +95,8 @@ export class UpgPayPage {
     if (this.cardAmount() > 0) {
       lines.push({ name: 'کارت بانکی', amount: this.cardAmount() });
     }
+    if (this.bankFee())
+      lines.push({ name: 'کارمزد خدمات بانکی', amount: this.bankFee() });
     return lines;
   });
 
@@ -200,7 +207,9 @@ export class UpgPayPage {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const response = await firstValueFrom(this.upg.pay(intent.id, lines));
+      const response = await firstValueFrom(
+        this.upg.pay(intent.id, lines, this.bankFee()),
+      );
       if (response.kind === 'redirect') {
         this.redirecting.set(true);
         window.location.href = response.url;

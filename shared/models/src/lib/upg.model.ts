@@ -53,6 +53,7 @@ export interface UpgPayInput {
 
 /** جزئیات پرداخت کارتی که روی رسید نشان داده می‌شود */
 export interface UpgGatewayInfo {
+  bankFee?: number;
   amount: number;
   status:
     'CREATED' | 'REDIRECTED' | 'VERIFIED' | 'FAILED' | 'EXPIRED' | 'UNKNOWN';
@@ -76,6 +77,7 @@ export interface UpgIntentView {
   /** مبلغ کل (ریال) */
   amount: number;
   /** سهم کارت در آخرین تقسیم (ریال) */
+  bankFee?: number;
   gatewayAmount: number;
   failureReason: string | null;
   expiresAt: string;
