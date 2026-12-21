@@ -12,6 +12,10 @@ trap 'rm -rf "$work"' EXIT
 for flavor in employee store; do
   kind=store
   flags=()
+  if [[ -n ${GLITCHTIP_DEFINE_FILE:-} ]]; then
+    [[ "$GLITCHTIP_DEFINE_FILE" = /* && -f "$GLITCHTIP_DEFINE_FILE" ]]
+    flags+=("--dart-define-from-file=$GLITCHTIP_DEFINE_FILE")
+  fi
   if [[ $flavor == employee ]]; then
     kind=app
     flags+=("--dart-define=PAYMENT_HOST=$PAYMENT_HOST")
@@ -34,7 +38,7 @@ const assert=require('node:assert/strict');
 const [kind,apk,tools]=process.argv.slice(2);
 const target=require('../apps/'+kind+'/public/.well-known/assetlinks.json')[0].target;
 const info=run(tools+'/aapt',['dump','badging',apk]).toString();
-assert.ok(info.startsWith("package: name='"+target.package_name+"' versionCode='3' versionName='1.0.29'"));
+assert.ok(info.startsWith("package: name='"+target.package_name+"' versionCode='4' versionName='1.0.40'"));
 assert.match(info,/launchable-activity: name='ir.sanpai.sanpay_mobile.MainActivity'/);
 assert.match(info,/android.permission.CAMERA/);
 const cert=run(tools+'/apksigner',['verify','--print-certs',apk]).toString().match(/certificate SHA-256 digest: (\w+)/)[1];
