@@ -1,15 +1,49 @@
 import { ErrorHandler } from '@angular/core';
+import { createStackParser } from '@sentry/core';
 import { version } from '../../../package.json';
 
 type Client = 'employee' | 'store' | 'admin';
 const codes = ['CHUNK', 'TYPE', 'RANGE', 'RUNTIME'] as const;
 type Code = (typeof codes)[number];
 const paths = ['home', 'login', 'upg', 'qr', 'other'];
-type Entry = { code: Code; path: string; online: boolean };
+// Keep only bundle families and source positions. Never copy raw SDK frames.
+const parseFrames = createStackParser([
+  1,
+  (line) => {
+    const match =
+      /\/(main|chunk|polyfills)(?:-[A-Za-z0-9]+)?\.js:([1-9]\d{0,5}):([1-9]\d{0,6})\)?$/.exec(
+        line,
+      );
+    if (!match) return;
+    return {
+      filename: match[1] + '.js',
+      lineno: Number(match[2]),
+      colno: Number(match[3]),
+    };
+  },
+]);
+function safeFrames(error: unknown) {
+  try {
+    if (error instanceof Error && typeof error.stack === 'string')
+      return parseFrames(error.stack.slice(0, 16384))
+        .slice(-6)
+        .map(({ filename, lineno, colno }) => ({ filename, lineno, colno }));
+  } catch {
+    /* Custom error accessors may throw. */
+  }
+  return [];
+}
+type Entry = {
+  code: Code;
+  path: string;
+  online: boolean;
+  frames?: ReturnType<typeof safeFrames>;
+};
 export class WebMonitor implements ErrorHandler {
   private readonly key = 'sanpay.errors.v1';
   private readonly seen = new Map<Code, number>();
   private readonly queue: Entry[] = [];
+  private enabled?: boolean;
   private busy = false;
   private retry = false;
   constructor(private readonly app: Client) {
@@ -71,11 +105,14 @@ export class WebMonitor implements ErrorHandler {
     const now = Date.now();
     if (now - (this.seen.get(code) ?? 0) < 30000) return;
     this.seen.set(code, now);
+    if (this.enabled === false) return;
+    const frames = safeFrames(error);
     const section = location.pathname.split('/')[1];
     this.queue.push({
       code,
       path: paths.includes(section) ? section : 'other',
       online: navigator.onLine,
+      ...(frames.length ? { frames } : {}),
     });
     if (this.queue.length > 12) this.queue.shift();
     this.save();
@@ -92,6 +129,22 @@ export class WebMonitor implements ErrorHandler {
     if (this.busy || !navigator.onLine || !this.queue.length) return;
     this.busy = true;
     try {
+      if (this.enabled === undefined) {
+        const config = await fetch('/api/monitor/web', {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          redirect: 'error',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!config.ok) throw new Error();
+        this.enabled = (await config.json())?.[this.app] === true;
+        if (!this.enabled) {
+          this.queue.length = 0;
+          this.save();
+          return;
+        }
+      }
       while (this.queue.length) {
         const entry = this.queue[0];
         const res = await fetch('/api/monitor/errors', {

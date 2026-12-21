@@ -28,6 +28,9 @@ services:
     environment:
       # Only the production GlitchTip overlay can opt in.
       GLITCHTIP_DSN: ''
+      GLITCHTIP_APP_DSN: ''
+      GLITCHTIP_STORE_DSN: ''
+      GLITCHTIP_DASHBOARD_DSN: ''
       PORT: 6500
       UPLOADS_DIR: /app/data/uploads
       TOMAN_LOG_DIR: /app/data/toman-logs

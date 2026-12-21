@@ -4,6 +4,8 @@ import {
   Body,
   Catch,
   Controller,
+  Get,
+  Header,
   HttpCode,
   HttpException,
   HttpStatus,
@@ -28,6 +30,16 @@ const schema = z.union([
     ...base,
     app: z.enum(['employee', 'store', 'admin']),
     kind: z.literal('web'),
+    frames: z
+      .array(
+        z.strictObject({
+          filename: z.enum(['main.js', 'chunk.js', 'polyfills.js']),
+          lineno: z.number().int().min(1).max(999999),
+          colno: z.number().int().min(1).max(9999999),
+        }),
+      )
+      .max(6)
+      .optional(),
     code: z.enum(['CHUNK', 'RUNTIME', 'TYPE', 'RANGE']),
   }),
   z.strictObject({
@@ -68,6 +80,17 @@ export function destination(value: string) {
     auth: 'Sentry sentry_version=7, sentry_key=' + dsn.username,
   };
 }
+const panels = { employee: 'app', store: 'store', admin: 'dashboard' } as const;
+function webDsn(app: keyof typeof panels) {
+  return process.env['GLITCHTIP_' + panels[app].toUpperCase() + '_DSN']?.trim();
+}
+function enabled(app: keyof typeof panels) {
+  try {
+    return Boolean(destination(webDsn(app) ?? ''));
+  } catch {
+    return false;
+  }
+}
 @Injectable()
 export class Reports {
   private readonly log = new Logger('Monitor');
@@ -75,7 +98,10 @@ export class Reports {
   private until = 0;
   private count = 0;
   async send(report: Report) {
-    const dsn = process.env.GLITCHTIP_DSN?.trim();
+    const dsn =
+      report.kind === 'web'
+        ? webDsn(report.app)
+        : process.env.GLITCHTIP_DSN?.trim();
     if (!dsn) return;
     const now = Date.now();
     if (now >= this.until) {
@@ -103,6 +129,24 @@ export class Reports {
                 ? 'node'
                 : 'javascript',
           message: kind + ' ' + code,
+          ...(report.kind === 'web'
+            ? {
+                environment: 'production-' + panels[report.app],
+                ...(report.frames?.length
+                  ? {
+                      exception: {
+                        values: [
+                          {
+                            type: code,
+                            value: 'web ' + code,
+                            stacktrace: { frames: report.frames },
+                          },
+                        ],
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
           fingerprint: [app, kind, code, path],
           tags: {
             app,
@@ -131,6 +175,15 @@ export class MonitorController {
   private readonly clients = new Map<string, number>();
   private count = 0;
   constructor(private readonly reports: Reports) {}
+  @Get('web')
+  @Header('Cache-Control', 'no-store')
+  web() {
+    return {
+      employee: enabled('employee'),
+      store: enabled('store'),
+      admin: enabled('admin'),
+    };
+  }
   @Post('errors')
   @HttpCode(202)
   ingest(@Req() req: Request, @Body() body: unknown) {
