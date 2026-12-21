@@ -1,3 +1,4 @@
+import { tourismSms } from '../../auth/tourism-sms';
 import {
   BadRequestException,
   ConflictException,
@@ -20,9 +21,7 @@ import {
 } from '@sanpay/models';
 import { SmsService } from '../../auth/sms.service';
 import {
-  flightConfirmedSms,
   flightPriceDiffRefundSms,
-  flightRejectedRefundSms,
   flightReviewSms,
   notifyEmployeeSms,
 } from '../../auth/status-sms';
@@ -503,11 +502,10 @@ export class FlightsService {
             this.prisma,
             this.sms,
             b.employeeId,
-            flightConfirmedSms({
-              referenceNo:
-                result.confirmationCode || b.confirmationCode || b.id,
-              amount: b.amount,
-            }),
+            tourismSms(
+              'FLIGHT_CONFIRMED',
+              result.confirmationCode || b.confirmationCode || b.id,
+            ),
           );
         }
       }
@@ -562,10 +560,11 @@ export class FlightsService {
         this.prisma,
         this.sms,
         refundedBooking.employeeId,
-        flightRejectedRefundSms({
-          referenceNo: refundedBooking.confirmationCode || refundedBooking.id,
-          amount: refundedBooking.amount,
-        }),
+        tourismSms(
+          'FLIGHT_FAILED',
+          refundedBooking.confirmationCode || refundedBooking.id,
+          refundedBooking.amount,
+        ),
       );
     }
   }
@@ -618,6 +617,17 @@ export class FlightsService {
     });
     if (!result.count)
       throw new ConflictException('امکان ثبت درخواست وجود ندارد');
+    if (this.sms) {
+      const booking = await this.prisma.flightBooking
+        .findUnique({ where: { id }, select: { confirmationCode: true } })
+        .catch(() => null);
+      notifyEmployeeSms(
+        this.prisma,
+        this.sms,
+        employeeId,
+        tourismSms('FLIGHT_CANCEL_REQUESTED', booking?.confirmationCode || id),
+      );
+    }
     return { requested: true };
   }
 

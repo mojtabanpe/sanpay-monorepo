@@ -1,3 +1,4 @@
+import { tourismSms } from '../auth/tourism-sms';
 import {
   BadRequestException,
   ConflictException,
@@ -7,11 +8,7 @@ import {
 } from '@nestjs/common';
 import { HotelBooking } from '../../generated/prisma/client';
 import { SmsService } from '../auth/sms.service';
-import {
-  hotelCanceledOrRejectedSms,
-  hotelOfflineConfirmedSms,
-  notifyEmployeeSms,
-} from '../auth/status-sms';
+import { notifyEmployeeSms } from '../auth/status-sms';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpgService } from '../upg/upg.service';
 import { Tx } from '../upg/upg.types';
@@ -179,10 +176,7 @@ export class TourismWebhookService {
         this.prisma,
         this.sms,
         booking.employeeId,
-        hotelOfflineConfirmedSms({
-          hotelName: booking.hotelName,
-          referenceNo: booking.referenceNo,
-        }),
+        tourismSms('HOTEL_CONFIRMED', booking.referenceNo),
       );
     }
     return updated.count === 1;
@@ -328,120 +322,128 @@ export class TourismWebhookService {
       booking.transactionId !== null ||
       (booking.intentId !== null && booking.status !== 'AWAITING_PAYMENT');
 
-    return this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.hotelBooking.updateMany({
-        where: {
-          id: booking.id,
-          refundedAmount: null,
-          ...(booking.provider === 'eg' && {
-            provider: 'eg',
-            providerReserveId: evidence.reservationId,
-            amount: booking.amount,
-            refundReviewRequired: false,
-          }),
-          status: requestApproval
-            ? 'CANCEL_REQUESTED'
-            : status === 'REJECTED'
-              ? 'PENDING'
-              : { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
-          ...(requestApproval && {
-            provider: 'hy',
-            providerReserveId: evidence.reservationId,
-            employeeId: booking.employeeId,
-            refundReviewRequired: false,
-            settledAt: null,
-            cancelRequests: {
-              some: {
-                id: requestApproval.id,
-                employeeId: booking.employeeId,
-                status: 'PENDING',
+    return this.prisma
+      .$transaction(async (tx) => {
+        const claimed = await tx.hotelBooking.updateMany({
+          where: {
+            id: booking.id,
+            refundedAmount: null,
+            ...(booking.provider === 'eg' && {
+              provider: 'eg',
+              providerReserveId: evidence.reservationId,
+              amount: booking.amount,
+              refundReviewRequired: false,
+            }),
+            status: requestApproval
+              ? 'CANCEL_REQUESTED'
+              : status === 'REJECTED'
+                ? 'PENDING'
+                : { notIn: ['REJECTED', 'CANCELED', 'CANCEL_REQUESTED'] },
+            ...(requestApproval && {
+              provider: 'hy',
+              providerReserveId: evidence.reservationId,
+              employeeId: booking.employeeId,
+              refundReviewRequired: false,
+              settledAt: null,
+              cancelRequests: {
+                some: {
+                  id: requestApproval.id,
+                  employeeId: booking.employeeId,
+                  status: 'PENDING',
+                },
               },
-            },
-          }),
-        },
-        data: { refundedAmount: 0n },
-      });
-      if (claimed.count === 0) {
-        this.logger.warn(
-          `لغو رزرو ${booking.referenceNo} از ${source} تکراری بود — بدون تغییر`,
-        );
-        return false;
-      }
+            }),
+          },
+          data: { refundedAmount: 0n },
+        });
+        if (claimed.count === 0) {
+          this.logger.warn(
+            `لغو رزرو ${booking.referenceNo} از ${source} تکراری بود — بدون تغییر`,
+          );
+          return false;
+        }
 
-      if (decision.kind === 'review') {
+        if (decision.kind === 'review') {
+          await tx.hotelBooking.update({
+            where: { id: booking.id },
+            data: {
+              status,
+              canceledAt: new Date(),
+              statusNote: decision.reason,
+              refundedAmount: null,
+              refundReviewRequired: true,
+            },
+          });
+          this.logger.warn(
+            `رزرو ${booking.referenceNo} از ${source} لغو شد ولی مبلغ برگشتی نامعلوم است — منتظر بررسی`,
+          );
+          return true;
+        }
+
+        const refund = paid ? clamp(decision.refund, booking.amount) : 0n;
+        const cleanReason =
+          sanitizeEmployeeStatusNote(decision.reason) ?? decision.reason;
+        const description = `${cleanReason} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+        const refunded = await this.creditBack(
+          tx,
+          booking,
+          refund,
+          description,
+        );
+        assertExpected(refunded, expectedRefund);
+
         await tx.hotelBooking.update({
           where: { id: booking.id },
           data: {
             status,
             canceledAt: new Date(),
-            statusNote: decision.reason,
-            refundedAmount: null,
-            refundReviewRequired: true,
+            statusNote: cleanReason,
+            // بدهی به هتل‌یار بابت رزرو ناموفق، جریمهٔ کنسلی است نه کل مبلغ
+            payable: booking.amount - clamp(decision.refund, booking.amount),
+            refundedAmount: refunded,
+            refundReviewRequired: false,
           },
         });
-        this.logger.warn(
-          `رزرو ${booking.referenceNo} از ${source} لغو شد ولی مبلغ برگشتی نامعلوم است — منتظر بررسی`,
-        );
-        return true;
-      }
-
-      const refund = paid ? clamp(decision.refund, booking.amount) : 0n;
-      const cleanReason =
-        sanitizeEmployeeStatusNote(decision.reason) ?? decision.reason;
-      const description = `${cleanReason} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
-      const refunded = await this.creditBack(tx, booking, refund, description);
-      assertExpected(refunded, expectedRefund);
-
-      await tx.hotelBooking.update({
-        where: { id: booking.id },
-        data: {
-          status,
-          canceledAt: new Date(),
-          statusNote: cleanReason,
-          // بدهی به هتل‌یار بابت رزرو ناموفق، جریمهٔ کنسلی است نه کل مبلغ
-          payable: booking.amount - clamp(decision.refund, booking.amount),
-          refundedAmount: refunded,
-          refundReviewRequired: false,
-        },
-      });
-      if (requestApproval) {
-        const closed = await tx.hotelCancelRequest.updateMany({
-          where: {
-            id: requestApproval.id,
-            bookingId: booking.id,
-            employeeId: booking.employeeId,
-            status: 'PENDING',
-          },
-          data: {
-            status: 'APPROVED',
-            refundAmount: refunded,
-            note: cleanReason,
-            decidedById: requestApproval.adminId,
-            decidedAt: new Date(),
-          },
-        });
-        if (closed.count !== 1) {
-          throw new BadRequestException('درخواست کنسلی قبلاً تعیین تکلیف شده');
+        if (requestApproval) {
+          const closed = await tx.hotelCancelRequest.updateMany({
+            where: {
+              id: requestApproval.id,
+              bookingId: booking.id,
+              employeeId: booking.employeeId,
+              status: 'PENDING',
+            },
+            data: {
+              status: 'APPROVED',
+              refundAmount: refunded,
+              note: cleanReason,
+              decidedById: requestApproval.adminId,
+              decidedAt: new Date(),
+            },
+          });
+          if (closed.count !== 1) {
+            throw new BadRequestException(
+              'درخواست کنسلی قبلاً تعیین تکلیف شده',
+            );
+          }
         }
-      }
-      return { applied: true as const, refunded };
-    }).then((res) => {
-      if (typeof res === 'boolean') return res;
-      if (res.applied) {
-        notifyEmployeeSms(
-          this.prisma,
-          this.sms,
-          booking.employeeId,
-          hotelCanceledOrRejectedSms({
-            hotelName: booking.hotelName,
-            referenceNo: booking.referenceNo,
-            status,
-            refunded: res.refunded,
-          }),
-        );
-      }
-      return res.applied;
-    });
+        return { applied: true as const, refunded };
+      })
+      .then((res) => {
+        if (typeof res === 'boolean') return res;
+        if (res.applied) {
+          notifyEmployeeSms(
+            this.prisma,
+            this.sms,
+            booking.employeeId,
+            tourismSms(
+              status === 'REJECTED' ? 'HOTEL_REJECTED' : 'HOTEL_CANCELED',
+              booking.referenceNo,
+              res.refunded,
+            ),
+          );
+        }
+        return res.applied;
+      });
   }
 
   /**
@@ -459,71 +461,75 @@ export class TourismWebhookService {
     note: string,
     afterRefund: (tx: Tx, refunded: bigint) => Promise<void>,
   ): Promise<bigint> {
-    return this.prisma.$transaction(async (tx) => {
-      const booking = await tx.hotelBooking.findUniqueOrThrow({
-        where: { id: bookingId },
-      });
-      if (booking.provider === 'hy') {
-        throw new BadRequestException('استرداد هتل‌یار فقط از پنل استعلام و استرداد انجام می‌شود');
-      }
-      if (refund < 0n || refund > booking.amount) {
-        throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
-      }
-      const claimed = await tx.hotelBooking.updateMany({
-        where: {
-          id: bookingId,
-          status: 'CANCEL_REQUESTED',
-          refundedAmount: null,
-          ...(booking.provider === 'eg' && {
-            providerReserveId: booking.providerReserveId,
-            amount: booking.amount,
-            settledAt: null,
-            refundReviewRequired: false,
-          }),
-        },
-        data: { refundedAmount: 0n },
-      });
-      if (claimed.count === 0) {
-        throw new BadRequestException(
-          'این رزرو در انتظار کنسلی نیست یا قبلاً تعیین تکلیف شده',
+    return this.prisma
+      .$transaction(async (tx) => {
+        const booking = await tx.hotelBooking.findUniqueOrThrow({
+          where: { id: bookingId },
+        });
+        if (booking.provider === 'hy') {
+          throw new BadRequestException(
+            'استرداد هتل‌یار فقط از پنل استعلام و استرداد انجام می‌شود',
+          );
+        }
+        if (refund < 0n || refund > booking.amount) {
+          throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
+        }
+        const claimed = await tx.hotelBooking.updateMany({
+          where: {
+            id: bookingId,
+            status: 'CANCEL_REQUESTED',
+            refundedAmount: null,
+            ...(booking.provider === 'eg' && {
+              providerReserveId: booking.providerReserveId,
+              amount: booking.amount,
+              settledAt: null,
+              refundReviewRequired: false,
+            }),
+          },
+          data: { refundedAmount: 0n },
+        });
+        if (claimed.count === 0) {
+          throw new BadRequestException(
+            'این رزرو در انتظار کنسلی نیست یا قبلاً تعیین تکلیف شده',
+          );
+        }
+        const cleanNote = sanitizeEmployeeStatusNote(note) ?? '';
+        const description = `${cleanNote} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
+        const refunded = await this.creditBack(
+          tx,
+          booking,
+          refund,
+          description,
         );
-      }
-      const cleanNote = sanitizeEmployeeStatusNote(note) ?? '';
-      const description = `${cleanNote} — رزرو هتل ${booking.hotelName}، پیگیری ${booking.referenceNo}`;
-      const refunded = await this.creditBack(tx, booking, refund, description);
-      await tx.hotelBooking.update({
-        where: { id: bookingId },
-        data: {
-          status: 'CANCELED',
-          canceledAt: new Date(),
-          statusNote: cleanNote,
-          // جریمهٔ کنسلی بدهی ما به تأمین‌کننده است، نه کل مبلغ
-          payable: booking.amount - refund,
-          refundedAmount: refunded,
-          refundReviewRequired: false,
-        },
+        await tx.hotelBooking.update({
+          where: { id: bookingId },
+          data: {
+            status: 'CANCELED',
+            canceledAt: new Date(),
+            statusNote: cleanNote,
+            // جریمهٔ کنسلی بدهی ما به تأمین‌کننده است، نه کل مبلغ
+            payable: booking.amount - refund,
+            refundedAmount: refunded,
+            refundReviewRequired: false,
+          },
+        });
+        await afterRefund(tx, refunded);
+        return {
+          refunded,
+          employeeId: booking.employeeId,
+          hotelName: booking.hotelName,
+          referenceNo: booking.referenceNo,
+        };
+      })
+      .then((res) => {
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          res.employeeId,
+          tourismSms('HOTEL_CANCELED', res.referenceNo, res.refunded),
+        );
+        return res.refunded;
       });
-      await afterRefund(tx, refunded);
-      return {
-        refunded,
-        employeeId: booking.employeeId,
-        hotelName: booking.hotelName,
-        referenceNo: booking.referenceNo,
-      };
-    }).then((res) => {
-      notifyEmployeeSms(
-        this.prisma,
-        this.sms,
-        res.employeeId,
-        hotelCanceledOrRejectedSms({
-          hotelName: res.hotelName,
-          referenceNo: res.referenceNo,
-          status: 'CANCELED',
-          refunded: res.refunded,
-        }),
-      );
-      return res.refunded;
-    });
   }
 
   /**
@@ -542,7 +548,9 @@ export class TourismWebhookService {
         where: { id: bookingId },
       });
       if (booking.provider === 'hy' && expectedRefund === undefined) {
-        throw new BadRequestException('برای هتل‌یار از پنل استعلام و استرداد استفاده کنید');
+        throw new BadRequestException(
+          'برای هتل‌یار از پنل استعلام و استرداد استفاده کنید',
+        );
       }
       if (refund < 0n || refund > booking.amount) {
         throw new BadRequestException('مبلغ برگشتی خارج از مبلغ رزرو است');
@@ -640,7 +648,9 @@ export class TourismWebhookService {
     if (!referenceNo) {
       return null;
     }
-    const candidate = await this.prisma.hotelBooking.findUnique({ where: { referenceNo } });
+    const candidate = await this.prisma.hotelBooking.findUnique({
+      where: { referenceNo },
+    });
     return candidate?.provider === 'hy' ? candidate : null;
   }
 }
