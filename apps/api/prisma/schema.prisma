@@ -946,8 +946,10 @@ model GatewayRefund {
   employeeId       String
   /// همان درگاه پرداخت — refund همیشه از درگاهی است که پول را گرفته
   gateway          String
-  /// مبلغ (تومان)
+  /// مبلغ خالص واریز به کارت به ریال
   amount           BigInt
+  bankFee          BigInt              @default(0)
+  payoutId         String?
   /// شناسهٔ یکتای ما نزد درگاه — برای پیگیری وقتی پاسخ ثبت گم شده
   trackerId        String              @unique
   /// شناسهٔ بازگشت نزد درگاه (uuid تومان)

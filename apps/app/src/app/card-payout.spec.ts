@@ -26,9 +26,11 @@ describe('واریز وجه به کارت بانکی', () => {
   const preview: CardRefundPreview = {
     balance: 700_000,
     amount: 600_000,
+    bankFee: 11000,
+    netAmount: 589000,
     cards: [
       { maskedCard: '6037-99**-****-1111', amount: 400_000 },
-      { maskedCard: '6219-86**-****-2222', amount: 200_000 },
+      { maskedCard: '6219-86**-****-2222', amount: 189_000 },
     ],
   };
 
@@ -87,6 +89,9 @@ describe('واریز وجه به کارت بانکی', () => {
     expect(
       sheet.querySelector('[data-testid="payout-amount"]')?.textContent,
     ).toContain('۶۰۰٬۰۰۰');
+    expect(sheet.textContent).toContain('کارمزد خدمات بانکی');
+    expect(sheet.textContent).toContain('مبلغ خالص واریزی');
+    expect(sheet.textContent).toContain('۵۸۹٬۰۰۰');
     const cards = Array.from(
       sheet.querySelectorAll('[data-testid="payout-card"]'),
     ).map((card) => card.textContent?.trim());
@@ -100,7 +105,6 @@ describe('واریز وجه به کارت بانکی', () => {
     expect(confirm.disabled).toBe(false);
     confirm.click();
     await fixture.whenStable();
-    // the amount is decided by the server ({ all: true }), not sent from here
-    expect(requestCardRefund).toHaveBeenCalledWith();
+    expect(requestCardRefund).toHaveBeenCalledWith(preview);
   });
 });

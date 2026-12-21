@@ -105,6 +105,7 @@ export type CardRefundStatus =
   'SUBMITTING' | 'PENDING' | 'UNKNOWN' | 'SUCCEEDED' | 'FAILED' | 'DENIED';
 
 export interface CardRefundItem {
+  bankFee: number;
   id: string;
   /** ریال */
   amount: number;
@@ -128,6 +129,8 @@ export interface CardRefundSummary {
 
 /** یا `amount` (ریال)، یا `all: true` = کل ماندهٔ قابل واریز که سرور حساب می‌کند */
 export interface CardRefundInput {
+  quotedFee: number;
+  quotedAmount: number;
   /** ریال */
   amount?: number;
   all?: true;
@@ -135,6 +138,8 @@ export interface CardRefundInput {
 
 /** پیش‌نمایش «واریز وجه به کارت بانکی» — چه مبلغی به کدام کارت */
 export interface CardRefundPreview {
+  bankFee: number;
+  netAmount: number;
   /** ماندهٔ پرداخت‌های کارتی (ریال) */
   balance: number;
   /** مبلغی که با «واریز کل مبلغ» برمی‌گردد (ریال) */
@@ -169,6 +174,8 @@ export function cardPayoutState(status: CardRefundStatus): CardPayoutState {
 
 /** یک ردیف فهرست «واریز به کارت» داشبورد (هر ردیف = سهم یک کارت) */
 export interface AdminCardPayout {
+  bankFee: number;
+  payoutId: string | null;
   id: string;
   employee: { id: string; name: string; nationalCode: string };
   /** ریال */
@@ -181,6 +188,7 @@ export interface AdminCardPayout {
 }
 
 export interface AdminCardPayoutPage {
+  sumBankFee: number;
   items: AdminCardPayout[];
   total: number;
   /** جمع مبلغ همهٔ ردیف‌های فیلترشده (ریال) */

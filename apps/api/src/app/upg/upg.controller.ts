@@ -57,6 +57,8 @@ class UpgPayDto {
 
 /** یا `amount` (ریال) یا `all: true` — «واریز کل مبلغ» که سرور حساب می‌کند */
 class CardRefundDto {
+  @IsInt() @Min(0) quotedFee!: number;
+  @IsInt() @Min(1) quotedAmount!: number;
   /** ریال */
   @ValidateIf((dto: CardRefundDto) => dto.all !== true)
   @IsInt({ message: 'مبلغ باید عدد صحیح باشد' })
@@ -137,6 +139,7 @@ export class UpgCardRefundController {
     return this.refunds.request(
       request.user.sub,
       dto.all === true ? 'all' : (dto.amount as number),
+      dto,
     );
   }
 }

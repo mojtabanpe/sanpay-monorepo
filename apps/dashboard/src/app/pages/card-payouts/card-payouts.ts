@@ -59,6 +59,7 @@ export class CardPayoutsPage {
   protected readonly payouts = signal<AdminCardPayout[]>([]);
   protected readonly personal = signal<AdminPersonalTransaction[]>([]);
   protected readonly total = signal(0);
+  protected readonly sumBankFee = signal(0);
   protected readonly sumAmount = signal(0);
   protected readonly page = signal(1);
   protected readonly pageSize = 30;
@@ -92,6 +93,7 @@ export class CardPayoutsPage {
         this.payouts.set(result.items);
         this.total.set(result.total);
         this.sumAmount.set(result.sumAmount);
+        this.sumBankFee.set(result.sumBankFee);
       } else {
         const result = await this.api.personalTransactions({
           q,

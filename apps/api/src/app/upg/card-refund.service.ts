@@ -29,7 +29,7 @@ import {
   PaymentGateway,
 } from './gateways/payment-gateway';
 import { ensurePersonalWallet } from './personal-wallet';
-import { gatewayRef } from './upg.service';
+import { bankFee, gatewayRef } from './upg.service';
 
 import { tomanLog, tomanOperation, tomanError } from '../toman/toman-log';
 
@@ -117,10 +117,11 @@ export class CardRefundService {
     return {
       balance: Number(balance),
       refundable: Number(refundable),
-      minimum: MIN_REFUND,
+      minimum: Math.max(MIN_REFUND, bankFee() + 1),
       refunds: refunds.map((refund) => ({
         id: refund.id,
         amount: Number(refund.amount),
+        bankFee: Number(refund.bankFee),
         status: refund.status,
         maskedCard: refund.gatewayPayment.maskedCard,
         createdAt: refund.createdAt.toISOString(),
@@ -139,18 +140,23 @@ export class CardRefundService {
       this.refundablePayments(this.prisma, employeeId),
     ]);
     const balance = personal ? personal.cap - personal.spent : 0n;
-    const { parts } = splitRefund(payments, balance, (payment) =>
-      this.partialAllowed(payment),
-    );
+    const allowed = (payment: GatewayPayment) => this.partialAllowed(payment);
+    const gross = splitRefund(payments, balance, allowed).total;
+    const fee = BigInt(bankFee());
+    const { parts, total } = splitRefund(payments, gross - fee, allowed);
+    if (gross > fee && total !== gross - fee)
+      throw new BadRequestException('واریز خالص به این کارت امکان‌پذیر نیست');
     const cards = new Map<string, number>();
     for (const { payment, take } of parts) {
       const card = payment.maskedCard ?? '';
       cards.set(card, (cards.get(card) ?? 0) + Number(take));
     }
-    const amount = parts.reduce((sum, part) => sum + Number(part.take), 0);
+
     return {
       balance: Number(balance),
-      amount,
+      amount: Number(gross),
+      bankFee: Number(fee),
+      netAmount: Number(total),
       cards: [...cards].map(([maskedCard, cardAmount]) => ({
         maskedCard: maskedCard || null,
         amount: cardAmount,
@@ -165,6 +171,7 @@ export class CardRefundService {
   async request(
     employeeId: string,
     amount: number | 'all',
+    quote: { quotedFee: number; quotedAmount: number },
   ): Promise<CardRefundSummary> {
     if (amount !== 'all' && (!Number.isSafeInteger(amount) || amount <= 0)) {
       throw new BadRequestException('مبلغ بازگشت باید بیشتر از صفر باشد');
@@ -198,15 +205,36 @@ export class CardRefundService {
         }
       }
 
-      const split = splitRefund(payments, wanted, allowed);
-      if (split.total !== wanted) {
+      const fee = BigInt(bankFee());
+      if (wanted <= fee)
+        throw new BadRequestException(
+          'مبلغ برداشت باید بیشتر از کارمزد خدمات بانکی باشد',
+        );
+      if (
+        quote.quotedAmount !== Number(wanted) ||
+        quote.quotedFee !== Number(fee)
+      )
+        throw new ConflictException(
+          'مبلغ برداشت یا کارمزد تغییر کرده است. پیش‌نمایش را دوباره باز کنید.',
+        );
+      const net = wanted - fee;
+      const split = splitRefund(payments, net, allowed);
+      if (
+        split.total !== net ||
+        splitRefund(payments, wanted, allowed).total !== wanted
+      ) {
         throw new BadRequestException(
           'این مبلغ از طریق درگاه قابل بازگشت به کارت نیست؛ با واحد رفاه تماس بگیرید',
         );
       }
 
       const parts: { payment: GatewayPayment; refund: GatewayRefund }[] = [];
+      const payoutId = randomUUID();
+      // Cumulative integer rounding allocates exactly one fee across all destinations.
+      let paid = 0n;
       for (const { payment, take } of split.parts) {
+        const partFee = ((paid + take) * fee) / net - (paid * fee) / net;
+        paid += take;
         const reserved = await tx.gatewayPayment.updateMany({
           where: { id: payment.id, refundedAmount: payment.refundedAmount },
           data: { refundedAmount: payment.refundedAmount + take },
@@ -222,13 +250,15 @@ export class CardRefundService {
             employeeId,
             gateway: payment.gateway,
             amount: take,
+            bankFee: partFee,
+            payoutId,
             trackerId: randomUUID(),
           },
         });
         await tx.transaction.create({
           data: {
             type: 'WITHDRAWAL',
-            amount: take,
+            amount: take + partFee,
             employeeId,
             allocationId: personal.id,
             gatewayRefundId: refund.id,
@@ -461,7 +491,9 @@ export class CardRefundService {
             this.prisma,
             this.sms,
             refund.employeeId,
-            cardPayoutCreditedBackSms({ amount: refund.amount }),
+            cardPayoutCreditedBackSms({
+              amount: refund.amount + (refund.bankFee ?? 0n),
+            }),
           );
         }
         return;
@@ -508,12 +540,12 @@ export class CardRefundService {
       const personal = await ensurePersonalWallet(db, refund.employeeId);
       await db.walletAllocation.update({
         where: { id: personal.id },
-        data: { cap: { increment: refund.amount } },
+        data: { cap: { increment: refund.amount + (refund.bankFee ?? 0n) } },
       });
       await db.transaction.create({
         data: {
           type: 'TOPUP',
-          amount: refund.amount,
+          amount: refund.amount + (refund.bankFee ?? 0n),
           employeeId: refund.employeeId,
           allocationId: personal.id,
           gatewayRefundId: refund.id,
@@ -594,7 +626,9 @@ export class CardRefundService {
       refund.employeeId,
       outcome === 'succeeded'
         ? cardPayoutSucceededSms({ amount: refund.amount })
-        : cardPayoutCreditedBackSms({ amount: refund.amount }),
+        : cardPayoutCreditedBackSms({
+            amount: refund.amount + (refund.bankFee ?? 0n),
+          }),
     );
   }
 
