@@ -9,32 +9,14 @@
 
 - طبق [راهنمای پایش](monitoring/README.md) نقش فقط‌خواندنی، دو فایل خصوصی و مجوز خواندن کانتینرها را تنظیم کنید.
   برای نصب تازه فقط یک بار نقش را بسازید. رمز نقش و رمز Grafana باید متفاوت باشند.
-- برای GlitchTip در نصب تازه دستورهای زیر دو راز تصادفی می‌سازند. اگر قبلاً نصب شده، فایل اصلی را از مخزن امن اسرار بازیابی کنید. آن را بازتولید نکنید.
+- اگر قبلاً GlitchTip نصب شده، ابتدا فایل اصلی `.deploy/glitchtip/runtime.env` را از پشتیبان امن بازیابی کنید. برای نصب تازه اسکریپت آن را با مجوز ۶۰۰ می‌سازد. به Python 3، OpenSSL، Docker Compose و برای بررسی ACL به getfacl نیاز دارید.
+- با کاربر تعیین‌شده در سرویس و بدون sudo در ریشهٔ مخزن اجرا کنید.
 
 ```bash
-(
-  set -eu
-  umask 077
-  install -d -m 700 .deploy/glitchtip
-  file=.deploy/glitchtip/runtime.env
-  if [ ! -e "$file" ]; then
-    tmp=$(mktemp .deploy/glitchtip/new.XXXXXX)
-    trap 'unlink "$tmp"' EXIT
-    openssl rand -hex 32 | sed 's/^/GT_DB_PASSWORD=/' > "$tmp"
-    openssl rand -hex 48 | sed 's/^/GT_SECRET_KEY=/' >> "$tmp"
-    grep -Eq '^GT_DB_PASSWORD=[a-f0-9]{64}$' "$tmp"
-    grep -Eq '^GT_SECRET_KEY=[a-f0-9]{96}$' "$tmp"
-    ln "$tmp" "$file"
-  fi
-)
+bash deploy/setup-observability.sh
 ```
 
-پس از آماده شدن فایل‌ها، برای هر سرویس مورد نظر فقط نشانگر خودش را بسازید.
-
-```bash
-touch .deploy/monitoring/enabled
-touch .deploy/glitchtip/enabled
-```
+این دستور فایل‌های موجود را بازنویسی نمی‌کند. اگر پایش آماده نباشد، علت را اعلام می‌کند و GlitchTip مستقل می‌ماند. پس از رفع موارد اعلام‌شده همان دستور را تکرار کنید. برای فایل‌های رمز با مجوز اولیهٔ ۶۰۰، دسترسی فقط خواندن UIDهای ۴۷۲ و ۶۵۵۳۴ مطابق راهنمای پایش لازم است. بررسی نقش با اتصال فقط‌خواندنی به PostgreSQL داخل کانتینر انجام می‌شود. هیچ نقشی ایجاد نمی‌شود. فعال‌سازی روی نسخهٔ فعلی به اجرای استقرار زیر نیاز دارد.
 
 در انتشار بعدی روی master، اسکریپت ابتدا تنظیمات را اعتبارسنجی می‌کند.
 پس از ساخت، پشتیبان‌گیری و بالا آمدن برنامه، GlitchTip در پروژهٔ مستقل sanpay-glitchtip اجرا می‌شود.
