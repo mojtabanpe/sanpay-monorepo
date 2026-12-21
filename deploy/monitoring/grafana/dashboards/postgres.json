@@ -1,0 +1,141 @@
+{
+  "title": "Sanpay / PostgreSQL",
+  "uid": "sanpay-postgres",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "وضعیت جمع‌آوری متریک",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"sanpay-postgres\"}",
+          "legendFormat": "up",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "اتصال به پایگاه داده",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pg_up{job=\"sanpay-postgres\"}",
+          "legendFormat": "PostgreSQL",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "اتصال‌های باز",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pg_stat_database_numbackends{job=\"sanpay-postgres\"}",
+          "legendFormat": "{{datname}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "تراکنش‌های ثبت‌شده در ثانیه",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sanpay-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(pg_stat_database_xact_commit{job=\"sanpay-postgres\"}[5m])",
+          "legendFormat": "{{datname}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "sanpay-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

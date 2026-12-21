@@ -1,0 +1,8 @@
+/path/to/sanpay/.deploy/monitoring/logs/metrics.log {
+  size 20M
+  rotate 4
+  missingok
+  notifempty
+  compress
+  copytruncate
+}

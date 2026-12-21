@@ -11,8 +11,18 @@ import { safeEndpoint, tomanLog } from './app/toman/toman-log';
 import { tomanCredentialsFromEnv } from './app/toman/toman-oauth';
 import { GatewayRegistry } from './app/upg/gateways/gateway.registry';
 
+import { createMetrics } from './metrics';
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  if (process.env.SANPAY_METRICS_ENABLED === 'true') {
+    const { observe, server } = createMetrics();
+    app.use(observe);
+    server.on('error', () => Logger.error('Metrics listener unavailable'));
+    // Only the isolated Compose network uses the container interface.
+    server.listen(9464, process.env.SANPAY_METRICS_HOST || '127.0.0.1').unref();
+    app.getHttpServer().once('close', () => server.close());
+  }
   app.enableCors({
     origin: [
       'http://localhost:4200', // اپ کارمند

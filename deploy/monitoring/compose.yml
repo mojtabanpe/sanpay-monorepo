@@ -1,0 +1,78 @@
+# Overlay for compose.production.yml. Paths are relative to the repository root.
+services:
+  api:
+    environment:
+      SANPAY_METRICS_ENABLED: 'true'
+      SANPAY_METRICS_HOST: 0.0.0.0
+    networks: [default, monitoring]
+    ports: ['127.0.0.1:${API_METRICS_PORT:-9464}:9464']
+  dashboard:
+    environment:
+      GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:-https://monitoring.sanpai.ir}
+    volumes:
+      - ./deploy/monitoring/40-grafana-url.sh:/docker-entrypoint.d/40-grafana-url.sh:ro
+  gateway:
+    volumes:
+      - ./deploy/monitoring/access.conf:/etc/nginx/conf.d/00-monitoring.conf:ro
+      - ./.deploy/monitoring/logs:/var/log/sanpay
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    networks: [default, monitoring]
+    ports: ['127.0.0.1:${PG_METRICS_PORT:-9187}:9187']
+    command: ['--no-collector.wal']
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB:-sanpay}?sslmode=disable
+      DATA_SOURCE_USER: sanpay_monitor
+      DATA_SOURCE_PASS_FILE: /run/secrets/pg_monitor_password
+    secrets: [pg_monitor_password]
+    depends_on:
+      postgres: {condition: service_healthy}
+  nginxlog-exporter:
+    image: quay.io/martinhelmich/prometheus-nginxlog-exporter:v1.11.0
+    restart: unless-stopped
+    networks: [monitoring]
+    ports: ['127.0.0.1:${NGINX_METRICS_PORT:-4040}:4040']
+    command: ['-config-file', '/etc/nginxlog.hcl']
+    volumes:
+      - ./deploy/monitoring/nginxlog.hcl:/etc/nginxlog.hcl:ro
+      - ./.deploy/monitoring/logs:/var/log/sanpay:ro
+    depends_on: [gateway]
+  prometheus:
+    image: prom/prometheus:v3.5.5
+    restart: unless-stopped
+    networks: [monitoring]
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-9090}:9090']
+    command: ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=15d', '--storage.tsdb.retention.size=3GB']
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - metrics_data:/prometheus
+  grafana:
+    image: grafana/grafana:12.4.17
+    restart: unless-stopped
+    networks: [monitoring]
+    ports: ['127.0.0.1:${GRAFANA_PORT:-3000}:3000']
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://monitoring.sanpai.ir}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_SECURITY_COOKIE_SECURE: 'true'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+    secrets: [grafana_password]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deploy/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deploy/monitoring/grafana/dashboards/provider.yml:/etc/grafana/provisioning/dashboards/sanpay.yml:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/sanpay-dashboards:ro
+networks:
+  monitoring:
+    driver: bridge
+volumes:
+  metrics_data:
+  grafana_data:
+secrets:
+  pg_monitor_password:
+    file: ./.deploy/monitoring/pg_monitor_password
+  grafana_password:
+    file: ./.deploy/monitoring/grafana_password

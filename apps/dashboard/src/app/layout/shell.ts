@@ -39,6 +39,8 @@ export class Shell {
   private readonly router = inject(Router);
   private readonly upgQueue = inject(UpgQueueCount);
   protected readonly fa = fa;
+  protected readonly grafana = signal<string | null>(null);
+  protected readonly isSuperAdmin = computed(() => this.auth.isSuperAdmin());
 
   protected readonly profile = this.auth.profile;
   protected readonly roleLabel = computed(
@@ -63,6 +65,25 @@ export class Shell {
   );
 
   constructor() {
+    void fetch('/monitoring.json', { cache: 'no-store', credentials: 'omit' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((config) => {
+        if (!config?.grafanaUrl) return;
+        const url = new URL(config.grafanaUrl);
+        if (
+          url.protocol === 'https:' &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash
+        ) {
+          this.grafana.set(url.href);
+        }
+      })
+      .catch(() => {
+        /* Monitoring is optional. */
+      });
+
     // صف با تصمیم هر مدیری کوتاه می‌شود؛ با هر جابه‌جایی صفحه تازه می‌شود
     void this.upgQueue.refresh();
     this.router.events
