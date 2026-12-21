@@ -173,7 +173,7 @@ export class UpgService {
     employeeId: string,
     intentId: string,
     lines: UpgLine[],
-    options?: { publicOrigin?: string | null },
+    options?: { quotedFee?: number; publicOrigin?: string | null },
   ): Promise<UpgPayResponse> {
     await this.pinPublicOriginIfUnset(
       employeeId,
@@ -189,6 +189,14 @@ export class UpgService {
     const planned = plan.reduce((sum, line) => sum + line.amount, 0);
     const gatewayAmount = Number(intent.amount) - planned;
 
+    const fee = gatewayAmount > 0 ? bankFee() : 0;
+    if (gatewayAmount > 0 && (options?.quotedFee ?? 0) !== fee) {
+      throw new BadRequestException(
+        'کارمزد تغییر کرده است. صفحه پرداخت را دوباره باز کنید.',
+      );
+    }
+    if (!Number.isSafeInteger(gatewayAmount + fee))
+      throw new BadRequestException('مبلغ پرداخت نامعتبر است');
     if (gatewayAmount > 0 && !this.cardAllowed(intent)) {
       throw new BadRequestException(
         intent.purpose === 'STORE'
@@ -210,7 +218,7 @@ export class UpgService {
       await this.settle(intent.id, OPEN);
       return { kind: 'done', intent: await this.view(employeeId, intentId) };
     }
-    return this.startGateway(intent, gatewayAmount);
+    return this.startGateway(intent, gatewayAmount, fee);
   }
 
   /**
@@ -265,10 +273,12 @@ export class UpgService {
 
   private async startGateway(
     intent: PaymentIntent,
-    amount: number,
+    principal: number,
+    fee = bankFee(),
   ): Promise<UpgPayResponse> {
     // درگاه هرگز با مبلغ صفر یا منفی باز نمی‌شود
-    if (!(amount > 0)) {
+    const amount = principal + fee;
+    if (!(principal > 0)) {
       throw new BadRequestException('سهم کارت باید بیشتر از صفر باشد');
     }
     const employee = await this.prisma.employee.findUniqueOrThrow({
@@ -284,7 +294,8 @@ export class UpgService {
           employeeId: intent.employeeId,
           gateway: gateway.key,
           trackerId: randomUUID(),
-          amount: BigInt(amount),
+          amount: BigInt(principal),
+          bankFee: BigInt(fee),
         },
       });
       try {
@@ -515,7 +526,7 @@ export class UpgService {
             ? 'unknown'
             : 'failed',
       amountRial: verified.amountRial,
-      expectedAmountRial: Number(payment.amount),
+      expectedAmountRial: grossAmount(payment),
     });
     if (verified.pending) {
       // درگاه می‌گوید کاربر هنوز در بانک است، یا جوابی نرسید — cron استعلام
@@ -542,12 +553,12 @@ export class UpgService {
       await this.reopenIntent(payment);
       return;
     }
-    if (verified.amountRial !== Number(payment.amount)) {
+    if (verified.amountRial !== grossAmount(payment)) {
       tomanLog(
         'payment.amount_mismatch',
         {
           amountRial: verified.amountRial,
-          expectedAmountRial: Number(payment.amount),
+          expectedAmountRial: grossAmount(payment),
         },
         'error',
       );
@@ -1531,9 +1542,11 @@ export class UpgService {
       sources,
       suggested: open ? this.suggest(intent, sources) : [],
       cardAvailable: this.cardAllowed(intent),
+      bankFee: bankFee(),
       gateway: lastGateway
         ? {
-            amount: Number(lastGateway.amount),
+            amount: grossAmount(lastGateway),
+            bankFee: Number(lastGateway.bankFee ?? 0n),
             status: lastGateway.status,
             traceNumber: lastGateway.traceNumber,
             referenceNumber: lastGateway.referenceNumber,
@@ -1547,11 +1560,22 @@ export class UpgService {
   }
 }
 
+function bankFee(): number {
+  const raw = process.env.GATEWAY_BANK_FEE_RIALS?.trim() || '11000';
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))
+    throw new Error('Invalid GATEWAY_BANK_FEE_RIALS');
+  return Number(raw);
+}
+
+function grossAmount(payment: GatewayPayment): number {
+  return Number(payment.amount + (payment.bankFee ?? 0n));
+}
+
 export function gatewayRef(payment: GatewayPayment): GatewayPaymentRef {
   return {
     ref: payment.ref ?? '',
     trackerId: payment.trackerId,
-    amountRial: Number(payment.amount),
+    amountRial: grossAmount(payment),
     createdAt: payment.createdAt,
   };
 }

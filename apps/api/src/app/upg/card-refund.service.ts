@@ -65,7 +65,11 @@ export function splitRefund(
     const room = payment.amount - payment.refundedAmount;
     if (room <= 0n) continue;
     const take = room < remaining ? room : remaining;
-    if (!partialAllowed(payment) && take !== payment.amount) continue;
+    if (
+      !partialAllowed(payment) &&
+      take !== payment.amount + (payment.bankFee ?? 0n)
+    )
+      continue;
     parts.push({ payment, take });
     remaining -= take;
   }

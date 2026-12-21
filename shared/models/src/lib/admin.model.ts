@@ -400,6 +400,7 @@ export interface AdminTourismSplitPerson {
   /** سهم کارت که به کارت/کیف پول شخصی برگشته */
   cardRefunded: number;
   /** کارت − بازگشتی = مبنای فاکتور مودیان */
+  bankFee: number;
   invoiceBase: number;
 }
 
@@ -414,6 +415,7 @@ export interface AdminTourismSplitItem {
   credit: number;
   card: number;
   cardRefunded: number;
+  bankFee: number;
   invoiceBase: number;
   completedAt: string;
 }

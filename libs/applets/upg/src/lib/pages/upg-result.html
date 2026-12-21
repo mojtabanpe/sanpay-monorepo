@@ -111,7 +111,12 @@
         <span class="text-muted-foreground">مبلغ</span>
         <span class="font-semibold tabular-nums">{{ toman(g.amount) }}</span>
       </div>
-      @if (g.traceNumber) {
+      @if (g.bankFee) {
+      <div class="flex justify-between">
+        <span>از این مبلغ، کارمزد خدمات بانکی</span
+        ><span>{{ toman(g.bankFee) }}</span>
+      </div>
+      } @if (g.traceNumber) {
       <div class="flex justify-between gap-3">
         <span class="text-muted-foreground">کد رهگیری</span>
         <span class="tabular-nums" dir="ltr">{{ g.traceNumber }}</span>

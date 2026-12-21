@@ -22,6 +22,7 @@ export interface AdminUpgEmployee {
 }
 
 export interface AdminGatewayPaymentRow {
+  bankFee: number;
   id: string;
   gateway: string;
   gatewayLabel: string;

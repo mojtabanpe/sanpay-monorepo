@@ -47,6 +47,7 @@ class UpgLineDto {
 }
 
 class UpgPayDto {
+  @IsOptional() @IsInt() @Min(0) quotedFee?: number;
   @IsArray()
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
@@ -93,6 +94,7 @@ export class UpgController {
     @Body() dto: UpgPayDto,
   ) {
     return this.upg.pay(request.user.sub, id, dto.lines, {
+      quotedFee: dto.quotedFee,
       publicOrigin: employeePublicOriginFromRequest(request),
     });
   }
@@ -187,7 +189,7 @@ export class UpgCallbackController {
       .type('html')
       .send(
         mockPage(
-          'درگاه تومان (شبیه‌ساز)',
+          'درگاه پرداخت (شبیه‌ساز)',
           'این صفحه جای بانک را می‌گیرد و پولی جابه‌جا نمی‌کند.',
           payment.amount,
           `${form('success', 'پرداخت موفق', true)}${form('failed', 'انصراف / پرداخت ناموفق', false)}`,

@@ -891,8 +891,9 @@ model GatewayPayment {
   trackerId       String               @unique
   /// شناسهٔ پرداخت نزد درگاه (uuid تومان)
   ref             String?
-  /// مبلغ (تومان) — در مرز درگاه به ریال تبدیل می‌شود
+  /// اصل مبلغ درگاه به ریال، بدون کارمزد بانکی
   amount          BigInt
+  bankFee         BigInt               @default(0)
   status          GatewayPaymentStatus @default(CREATED)
   psp             String?
   terminal        String?

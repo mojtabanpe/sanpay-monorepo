@@ -11,9 +11,14 @@ export class UpgService {
     return this.http.get<UpgIntentView>(`/api/upg/intents/${intentId}`);
   }
 
-  pay(intentId: string, lines: UpgLine[]): Observable<UpgPayResponse> {
+  pay(
+    intentId: string,
+    lines: UpgLine[],
+    quotedFee: number,
+  ): Observable<UpgPayResponse> {
     return this.http.post<UpgPayResponse>(`/api/upg/intents/${intentId}/pay`, {
       lines,
+      quotedFee,
     });
   }
 

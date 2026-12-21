@@ -52,6 +52,10 @@ export class AdminTourismSplitService {
       orderBy: { completedAt: 'desc' },
       include: {
         employee: true,
+        gatewayPayments: {
+          where: { status: 'VERIFIED' },
+          select: { bankFee: true },
+        },
         transactions: {
           where: { type: { in: ['PURCHASE', 'REFUND'] } },
           select: {
@@ -90,6 +94,10 @@ export class AdminTourismSplitService {
         credit,
         card,
         cardRefunded,
+        bankFee: intent.gatewayPayments.reduce(
+          (sum, p) => sum + Number(p.bankFee),
+          0,
+        ),
         invoiceBase: card - cardRefunded,
         completedAt: (intent.completedAt ?? intent.createdAt).toISOString(),
       };
@@ -110,6 +118,7 @@ export class AdminTourismSplitService {
         credit: 0,
         card: 0,
         cardRefunded: 0,
+        bankFee: 0,
         invoiceBase: 0,
       };
       person.count += 1;
@@ -117,6 +126,7 @@ export class AdminTourismSplitService {
       person.credit += item.credit;
       person.card += item.card;
       person.cardRefunded += item.cardRefunded;
+      person.bankFee += item.bankFee;
       person.invoiceBase += item.invoiceBase;
       byPerson.set(intent.employeeId, person);
     });
@@ -131,6 +141,7 @@ export class AdminTourismSplitService {
         credit: sum.credit + person.credit,
         card: sum.card + person.card,
         cardRefunded: sum.cardRefunded + person.cardRefunded,
+        bankFee: sum.bankFee + person.bankFee,
         invoiceBase: sum.invoiceBase + person.invoiceBase,
       }),
       {
@@ -139,6 +150,7 @@ export class AdminTourismSplitService {
         credit: 0,
         card: 0,
         cardRefunded: 0,
+        bankFee: 0,
         invoiceBase: 0,
       },
     );
@@ -161,6 +173,7 @@ export class AdminTourismSplitService {
       { header: 'اعتبار / بن (ریال)', key: 'credit', width: 18 },
       { header: 'کارت درگاه (ریال)', key: 'card', width: 18 },
       { header: 'بازگشتی به کارت (ریال)', key: 'cardRefunded', width: 20 },
+      { header: 'کارمزد خدمات بانکی (ریال)', key: 'bankFee', width: 26 },
       { header: 'مبنای فاکتور مودیان (ریال)', key: 'invoiceBase', width: 24 },
     ];
     for (const person of persons) {
@@ -173,6 +186,7 @@ export class AdminTourismSplitService {
         credit: person.credit,
         card: person.card,
         cardRefunded: person.cardRefunded,
+        bankFee: person.bankFee,
         invoiceBase: person.invoiceBase,
       });
     }
@@ -190,6 +204,7 @@ export class AdminTourismSplitService {
       { header: 'اعتبار / بن (ریال)', key: 'credit', width: 18 },
       { header: 'کارت درگاه (ریال)', key: 'card', width: 18 },
       { header: 'بازگشتی به کارت (ریال)', key: 'cardRefunded', width: 20 },
+      { header: 'کارمزد خدمات بانکی (ریال)', key: 'bankFee', width: 26 },
       { header: 'مبنای فاکتور مودیان (ریال)', key: 'invoiceBase', width: 24 },
     ];
     for (const item of items) {
@@ -213,6 +228,7 @@ export class AdminTourismSplitService {
         'credit',
         'card',
         'cardRefunded',
+        'bankFee',
         'invoiceBase',
       ]) {
         sheet.getColumn(key).numFmt = '#,##0';

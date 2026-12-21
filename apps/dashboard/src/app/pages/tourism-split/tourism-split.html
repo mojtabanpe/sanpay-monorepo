@@ -58,7 +58,7 @@
     </div>
   </div>
 
-   @if (report(); as data) {
+  @if (report(); as data) {
   <section hlmCard class="w-full">
     <div hlmCardContent class="pt-6">
       <div hlmTableContainer>
@@ -72,6 +72,7 @@
               <th hlmTh>اعتبار (بن)</th>
               <th hlmTh>کارت درگاه</th>
               <th hlmTh>بازگشتی به کارت</th>
+              <th hlmTh>کارمزد خدمات بانکی</th>
               <th hlmTh>مبنای فاکتور مودیان</th>
             </tr>
           </thead>
@@ -96,26 +97,30 @@
               <td hlmTd>{{ toman(person.credit) }}</td>
               <td hlmTd>{{ toman(person.card) }}</td>
               <td hlmTd>{{ toman(person.cardRefunded) }}</td>
-              <td hlmTd class="font-semibold">{{ toman(person.invoiceBase) }}</td>
+              <td hlmTd>{{ toman(person.bankFee) }}</td>
+              <td hlmTd class="font-semibold">
+                {{ toman(person.invoiceBase) }}
+              </td>
             </tr>
             @if (openEmployeeId() === person.employee.id) {
             <tr hlmTr>
-              <td hlmTd colspan="8" class="bg-muted/40">
+              <td hlmTd colspan="9" class="bg-muted/40">
                 @for (item of openItems(); track item.intentId) {
                 <div
                   class="flex flex-wrap items-center justify-between gap-2 py-1 text-xs"
                 >
                   <span>
-                    {{ item.kind === 'HOTEL' ? 'هتل' : 'پرواز' }} —
-                    {{ item.title }}
+                    {{ item.kind === 'HOTEL' ? 'هتل' : 'پرواز' }} — {{
+                    item.title }}
                     <span class="text-muted-foreground">
                       ({{ jalaliTime(item.completedAt) }})
                     </span>
                   </span>
                   <span>
-                    جمع {{ toman(item.total) }} — اعتبار
-                    {{ toman(item.credit) }} — کارت {{ toman(item.card) }} —
-                    فاکتور {{ toman(item.invoiceBase) }}
+                    جمع {{ toman(item.total) }} — اعتبار {{ toman(item.credit)
+                    }} — کارت {{ toman(item.card) }} — کارمزد خدمات بانکی {{
+                    toman(item.bankFee) }} · فاکتور {{ toman(item.invoiceBase)
+                    }}
                   </span>
                 </div>
                 }
@@ -123,7 +128,7 @@
             </tr>
             } } @empty {
             <tr hlmTr>
-              <td hlmTd colspan="8" class="text-muted-foreground text-center">
+              <td hlmTd colspan="9" class="text-muted-foreground text-center">
                 {{ loading() ? 'در حال بارگذاری…' : 'خریدی پیدا نشد.' }}
               </td>
             </tr>
@@ -138,6 +143,7 @@
               <td hlmTd>{{ toman(data.totals.credit) }}</td>
               <td hlmTd>{{ toman(data.totals.card) }}</td>
               <td hlmTd>{{ toman(data.totals.cardRefunded) }}</td>
+              <td hlmTd>{{ toman(data.totals.bankFee) }}</td>
               <td hlmTd>{{ toman(data.totals.invoiceBase) }}</td>
             </tr>
           </tfoot>

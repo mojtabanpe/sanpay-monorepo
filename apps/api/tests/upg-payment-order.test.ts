@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../src/app/prisma/prisma.service';
 import { GatewayRegistry } from '../src/app/upg/gateways/gateway.registry';
-import { UpgService } from '../src/app/upg/upg.service';
+import { splitRefund } from '../src/app/upg/card-refund.service';
+import { AdminTourismSplitService } from '../src/app/admin/admin-tourism-split.service';
+import { gatewayRef, UpgService } from '../src/app/upg/upg.service';
 
 /**
  * ترتیب پرداخت گردشگری: ماندهٔ نقدی (کیف شخصی، خودکار و کامل) → کیف
@@ -170,10 +172,15 @@ test('tourism pay: full personal + chosen tourism share + card for the rest', as
     welfare: 600,
     personal: 300,
   });
-  await service.pay('emp-1', 'intent-1', [
-    { allocationId: 'personal-1', amount: 300 },
-    { allocationId: 'welfare-1', amount: 200 },
-  ]);
+  await service.pay(
+    'emp-1',
+    'intent-1',
+    [
+      { allocationId: 'personal-1', amount: 300 },
+      { allocationId: 'welfare-1', amount: 200 },
+    ],
+    { quotedFee: 11000 },
+  );
   assert.deepEqual(calls.gateway, [500]);
   const data = (updates[0] as { data: { gatewayAmount: bigint } }).data;
   assert.equal(data.gatewayAmount, 500n);
@@ -266,4 +273,92 @@ test('refund returns the personal share first, then the tourism wallet', async (
     { allocationId: 'personal-1', amount: 300n },
     { allocationId: 'welfare-1', amount: 100n },
   ]);
+});
+
+test('gateway rejects missing or stale fee before updating the plan', async () => {
+  const { service, updates } = setup({ purpose: 'FLIGHT', amount: 50000 });
+  for (const quotedFee of [undefined, 0, 12000]) {
+    await assert.rejects(
+      service.pay('emp-1', 'intent-1', [], { quotedFee }),
+      /کارمزد/,
+    );
+  }
+  assert.equal(updates.length, 0);
+});
+
+test('gross gateway charge survives config changes, only principal refundable', async () => {
+  const sent: number[] = [];
+  let saved: any;
+  const service = new UpgService(
+    {
+      employee: { findUniqueOrThrow: async () => ({ phone: 'test' }) },
+      gatewayPayment: {
+        create: async ({ data }: any) =>
+          (saved = { ...data, id: 'payment', refundedAmount: 0n }),
+        update: async () => ({}),
+      },
+      paymentIntent: { updateMany: async () => ({ count: 1 }) },
+    } as never,
+    {
+      candidates: () => [
+        {
+          key: 'mock',
+          simulated: true,
+          create: async ({ amountRial }: any) => {
+            sent.push(amountRial);
+            return { ref: 'test', redirectUrl: 'https://example.invalid' };
+          },
+        },
+      ],
+    } as never,
+  );
+  const original = process.env.GATEWAY_BANK_FEE_RIALS;
+  try {
+    for (const fee of [11000, 15000, 0]) {
+      process.env.GATEWAY_BANK_FEE_RIALS = String(fee);
+      await (service as any).startGateway(
+        { id: 'intent', employeeId: 'emp' },
+        50000,
+      );
+      delete process.env.GATEWAY_BANK_FEE_RIALS;
+      assert.equal(sent.pop(), 50000 + fee);
+      assert.equal(saved.bankFee, BigInt(fee));
+      assert.equal(gatewayRef(saved).amountRial, 50000 + fee);
+      assert.equal(splitRefund([saved], 100000n, () => true).total, 50000n);
+      assert.equal(
+        splitRefund([saved], 100000n, () => false).total,
+        fee ? 0n : 50000n,
+      );
+    }
+  } finally {
+    if (original === undefined) delete process.env.GATEWAY_BANK_FEE_RIALS;
+    else process.env.GATEWAY_BANK_FEE_RIALS = original;
+  }
+});
+
+test('tourism invoice excludes bank fee after refund', async () => {
+  const service = new AdminTourismSplitService({
+    paymentIntent: {
+      findMany: async () => [
+        {
+          id: 'test',
+          employeeId: 'e',
+          employee: {},
+          amount: 50000n,
+          createdAt: new Date(),
+          gatewayPayments: [{ bankFee: 11000n }],
+          transactions: ['PURCHASE', 'REFUND'].map((type) => ({
+            type,
+            amount: 50000n,
+            allocation: { definition: { kind: 'PERSONAL' } },
+          })),
+        },
+      ],
+    },
+  } as never);
+  const report = await service.report({});
+  assert.equal(report.totals.bankFee, 11000);
+  assert.equal(report.totals.invoiceBase, 0);
+  assert.equal(report.totals.total, 50000);
+  assert.ok((await service.excel({})).length > 0);
 });
