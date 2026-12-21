@@ -23,7 +23,7 @@ function fixture(t, options = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'deploy'));
   mkdirSync(join(root, 'bin'));
-  for (const name of ['deploy.sh', 'backup-database.sh']) {
+  for (const name of ['deploy.sh', 'backup-database.sh', 'observability.sh']) {
     copyFileSync(join(source, name), join(root, 'deploy', name));
     chmodSync(join(root, 'deploy', name), 0o755);
   }
@@ -167,4 +167,52 @@ test('two backups taken in the same second never overwrite one another', (t) => 
   assert.equal(f.run('backup-database.sh').status, 0);
   assert.equal(f.files().length, 2);
   assert.notEqual(f.files()[0], f.files()[1]);
+});
+
+function enableStacks(f) {
+  for (const dir of ['monitoring', 'glitchtip']) {
+    const path = join(f.root, '.deploy', dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'enabled'), '');
+  }
+  for (const name of ['grafana_password', 'pg_monitor_password'])
+    writeFileSync(join(f.root, '.deploy/monitoring', name), 'fixture', {
+      mode: 0o600,
+    });
+  writeFileSync(join(f.root, '.deploy/glitchtip/runtime.env'), 'fixture', {
+    mode: 0o600,
+  });
+}
+
+test('staging ignores both production markers', (t) => {
+  const f = fixture(t, { DEPLOY_BRANCH: 'staging' });
+  enableStacks(f);
+  assert.equal(f.run().status, 0);
+  assert.doesNotMatch(JSON.stringify(f.calls()), /glitchtip|monitoring/);
+});
+
+test('master uses independent GlitchTip project after backup and never passes secret values', (t) => {
+  const f = fixture(t, { DEPLOY_BRANCH: 'master' });
+  enableStacks(f);
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  const calls = f.calls();
+  const app = calls.find(isDeployUp);
+  assert.ok(app.includes('deploy/monitoring/compose.yml'));
+  assert.ok(app.includes('deploy/glitchtip/api.yml'));
+  const gt = calls.filter(
+    (args) => args.includes('sanpay-glitchtip') && args.includes('up'),
+  );
+  assert.equal(gt.length, 1);
+  assert.ok(calls.indexOf(gt[0]) > calls.findIndex(isDeployUp));
+  assert.doesNotMatch(JSON.stringify(calls), /fixture/);
+});
+
+test('insecure GlitchTip env blocks startup before any container changes', (t) => {
+  const f = fixture(t, { DEPLOY_BRANCH: 'master' });
+  enableStacks(f);
+  chmodSync(join(f.root, '.deploy/glitchtip/runtime.env'), 0o644);
+  const result = f.run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /0600/);
 });

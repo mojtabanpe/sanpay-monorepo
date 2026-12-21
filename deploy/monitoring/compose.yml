@@ -27,7 +27,7 @@ services:
       DATA_SOURCE_PASS_FILE: /run/secrets/pg_monitor_password
     secrets: [pg_monitor_password]
     depends_on:
-      postgres: {condition: service_healthy}
+      postgres: { condition: service_healthy }
   nginxlog-exporter:
     image: quay.io/martinhelmich/prometheus-nginxlog-exporter:v1.11.0
     restart: unless-stopped
@@ -43,7 +43,13 @@ services:
     restart: unless-stopped
     networks: [monitoring]
     ports: ['127.0.0.1:${PROMETHEUS_PORT:-9090}:9090']
-    command: ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=15d', '--storage.tsdb.retention.size=3GB']
+    command:
+      [
+        '--config.file=/etc/prometheus/prometheus.yml',
+        '--storage.tsdb.path=/prometheus',
+        '--storage.tsdb.retention.time=15d',
+        '--storage.tsdb.retention.size=3GB',
+      ]
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - metrics_data:/prometheus

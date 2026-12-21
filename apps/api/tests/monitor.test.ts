@@ -103,3 +103,27 @@ test('delivery is server-only, credential-free URL and no redirects', async (t) 
   assert.ok(!opts.body.includes(key));
   assert.equal(JSON.parse(opts.body).message, 'web CHUNK');
 });
+
+test('absent DSN is silent and sends nothing', async (t) => {
+  const prior = process.env.GLITCHTIP_DSN;
+  t.after(() => {
+    if (prior === undefined) delete process.env.GLITCHTIP_DSN;
+    else process.env.GLITCHTIP_DSN = prior;
+  });
+  delete process.env.GLITCHTIP_DSN;
+  const reports = new Reports();
+  const warn = t.mock.method(reports['log'], 'warn', () => undefined);
+  const request = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(),
+  );
+  await reports.send({
+    app: 'api',
+    kind: 'server',
+    code: '500',
+    path: 'other',
+  });
+  assert.equal(warn.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+});

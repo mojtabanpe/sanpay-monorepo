@@ -58,6 +58,7 @@ export function destination(value: string) {
     dsn.origin !== 'https://glitch.sanpai.ir' ||
     !/^\/[1-9]\d*\/?$/.test(dsn.pathname) ||
     !/^\w{8,128}$/.test(dsn.username) ||
+    dsn.password ||
     dsn.search ||
     dsn.hash
   )
@@ -74,17 +75,14 @@ export class Reports {
   private until = 0;
   private count = 0;
   async send(report: Report) {
+    const dsn = process.env.GLITCHTIP_DSN?.trim();
+    if (!dsn) return;
     const now = Date.now();
     if (now >= this.until) {
       this.count = 0;
       this.until = now + 60000;
     }
     if (++this.count > 180 || this.pending >= 6) return;
-    const dsn = process.env.GLITCHTIP_DSN;
-    if (!dsn) {
-      this.log.warn(report.app + ' ' + report.code + ' ' + report.path);
-      return;
-    }
     this.pending++;
     try {
       const { url, auth } = destination(dsn);
