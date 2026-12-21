@@ -38,6 +38,7 @@ describe('hotel cancel request', () => {
     requestCancel = vi.fn(),
     refreshBooking = vi.fn(),
     decideCancel = vi.fn(),
+    myBookings = () => of(bookings),
   ) {
     const { TourismService, Page } = await loadMyBookings();
     TestBed.configureTestingModule({
@@ -47,7 +48,7 @@ describe('hotel cancel request', () => {
         {
           provide: TourismService,
           useValue: {
-            myBookings: () => of(bookings),
+            myBookings,
             refreshBooking,
             decideCancel,
             requestCancel,
@@ -86,6 +87,62 @@ describe('hotel cancel request', () => {
       fixture.detectChanges();
       expect(cancel.disabled).toBe(false);
       expect(root.textContent).not.toContain('۱۵ دقیقه');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a delayed fee, retries failed reads and never decides automatically', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const request = {
+        status: 'PENDING' as const,
+        autoUpdate: true,
+        createdAt: base.createdAt,
+        decidedAt: null,
+        note: null,
+        refundAmount: null,
+      };
+      const pending = {
+        ...base,
+        status: 'CANCEL_REQUESTED' as const,
+        cancelRequest: request,
+      };
+      const decide = vi.fn(() => of({ submitted: true }));
+      const read = vi
+        .fn()
+        .mockReturnValueOnce(of([pending]))
+        .mockReturnValueOnce(throwError(() => new Error('offline')))
+        .mockReturnValue(
+          of([{ ...pending, cancelRequest: { ...request, penalty: 25000 } }]),
+        );
+      const { fixture, root, button, requestCancel } = await render(
+        [pending],
+        vi.fn(),
+        vi.fn(),
+        decide,
+        read,
+      );
+      expect(button('تأیید جریمه', root)).toBeUndefined();
+      vi.advanceTimersByTime(30_000);
+      fixture.detectChanges();
+      expect(root.textContent).toContain('۱۵ دقیقه');
+      expect(root.textContent).toContain('۲۵٬۰۰۰ ریال');
+      expect(button('تأیید جریمه', root)).toBeTruthy();
+      expect(requestCancel).not.toHaveBeenCalled();
+      expect(decide).not.toHaveBeenCalled();
+      button('انصراف از کنسلی', root)!.click();
+      expect(decide).toHaveBeenCalledWith(
+        'b1',
+        false,
+        25000,
+        request.createdAt,
+      );
+      await fixture.whenStable();
+      fixture.destroy();
+      const calls = read.mock.calls.length;
+      vi.advanceTimersByTime(60_000);
+      expect(read).toHaveBeenCalledTimes(calls);
     } finally {
       vi.useRealTimers();
     }

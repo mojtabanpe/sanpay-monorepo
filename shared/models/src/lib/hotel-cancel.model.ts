@@ -13,6 +13,7 @@ export type HotelCancelRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 /** آخرین درخواست کنسلی یک رزرو، روی کارت رزرو کارمند */
 export interface BookingCancelRequestInfo {
+  autoUpdate?: boolean;
   penalty?: number;
   status: HotelCancelRequestStatus;
   createdAt: string;

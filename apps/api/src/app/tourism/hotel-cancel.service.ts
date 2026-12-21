@@ -60,6 +60,7 @@ export function toCancelInfo(
   if (!row) return null;
   return {
     status: row.status,
+    ...(row.status === 'PENDING' && row.providerPhase && { autoUpdate: true }),
     ...(row.status === 'PENDING' &&
       row.providerPhase === 'QUOTE' &&
       row.penalty != null && { penalty: Number(row.penalty) }),
@@ -233,9 +234,19 @@ export class HotelCancelService {
   }
 
   private cursor = '';
-  @Interval(120_000)
+  private syncing = false;
+  @Interval(30_000)
   async reconcileRequests() {
-    if (!egLive() || !this.grs) return;
+    if (this.syncing || !egLive() || !this.grs) return;
+    this.syncing = true;
+    try {
+      await this.syncBatch(this.grs);
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  private async syncBatch(grs: GrsClient) {
     const rows = await this.prisma.hotelCancelRequest.findMany({
       where: {
         id: { gt: this.cursor },
@@ -256,7 +267,7 @@ export class HotelCancelService {
     for (const row of rows) {
       const code = row.booking.providerReserveId;
       if (!code) continue;
-      const d = await this.grs.reserveDetails(code).catch(() => null);
+      const d = await grs.reserveDetails(code).catch(() => null);
       if (d)
         await this.reconcile(row, row.booking, d).catch(() =>
           console.warn('Hotel cancellation reconciliation deferred'),

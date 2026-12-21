@@ -269,6 +269,7 @@ export interface GrsReserveDetails {
   total_sales_price: number;
   total_daily_price: number;
   total_canellation_fee?: number | null;
+  total_cancellation_fee?: number | null;
   total_modification_fee?: number | null;
   description: string | null;
   create_date: string;

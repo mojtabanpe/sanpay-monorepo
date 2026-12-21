@@ -24,15 +24,26 @@ export function matchesEg(b: HotelBooking, d: GrsReserveDetails) {
   );
 }
 
+// GRS v1.18.4 pp. 56–57: use a complete set of room totals only
+// when the reservation total is absent. A missing fee never means free.
 export function egPenalty(b: HotelBooking, d: GrsReserveDetails) {
-  const fee = d.total_canellation_fee;
-  if (
-    !matchesEg(b, d) ||
-    fee == null ||
-    !Number.isSafeInteger(fee) ||
-    fee < 0 ||
-    BigInt(fee) > b.amount
-  )
-    return null;
-  return BigInt(fee);
+  if (!matchesEg(b, d)) return null;
+  const valid = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  const legacy = d.total_canellation_fee;
+  const canonical = d.total_cancellation_fee;
+  if (legacy != null && canonical != null && legacy !== canonical) return null;
+  const total = legacy ?? canonical;
+  if (total != null) {
+    return valid(total) && BigInt(total) <= b.amount ? BigInt(total) : null;
+  }
+  if (!Array.isArray(d.rooms) || !d.rooms.length) return null;
+  let sum = 0n;
+  for (const room of d.rooms) {
+    const fee = room?.total_cancellation_fee;
+    if (!valid(fee)) return null;
+    sum += BigInt(fee);
+    if (sum > b.amount) return null;
+  }
+  return sum;
 }
