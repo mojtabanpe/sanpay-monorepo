@@ -1,0 +1,119 @@
+<header>
+  <div>
+    <h1>تاریخچهٔ تغییرات</h1>
+    <p>فعالیت مدیران صنعت‌پی</p>
+  </div>
+  <strong>{{fa(total())}} رویداد</strong>
+</header>
+<form (ngSubmit)="load(1,true)">
+  <label
+    >جست‌وجو<input
+      name="q"
+      [(ngModel)]="filters.q"
+      maxlength="150"
+      placeholder="عنوان یا شناسهٔ درخواست"
+  /></label>
+  <label
+    >مدیر<input
+      name="actor"
+      [(ngModel)]="filters.actor"
+      maxlength="150"
+      placeholder="نام یا شناسه"
+  /></label>
+  <label
+    >عملیات<select name="operation" [(ngModel)]="filters.operation">
+      <option value="">همه</option>
+      @for(op of ['CREATE','UPDATE','DELETE'];track op){
+      <option [value]="op">{{label(op)}}</option>
+      }
+    </select></label
+  >
+  <label
+    >موضوع<select name="entityType" [(ngModel)]="filters.entityType">
+      <option value="">همه</option>
+      @for(type of types;track type){
+      <option [value]="type">{{label(type)}}</option>
+      }
+    </select></label
+  >
+  <label
+    >از تاریخ (میلادی)<input
+      type="date"
+      name="from"
+      [(ngModel)]="filters.from"
+      [max]="filters.to"
+  /></label>
+  <label
+    >تا تاریخ (میلادی)<input
+      type="date"
+      name="to"
+      [(ngModel)]="filters.to"
+      [min]="filters.from"
+  /></label>
+  <button [disabled]="busy()">اعمال فیلتر</button>
+</form>
+@if(busy()){
+<p role="status">در حال دریافت تاریخچه…</p>
+} @else if(error()){
+<p role="alert">
+  دریافت تاریخچه ممکن نشد. فیلترها را بررسی کنید و دوباره تلاش کنید.
+</p>
+} @else{ @for(row of rows();track row.id){
+<details>
+  <summary>
+    <time>{{time(row.createdAt)}}</time>
+    <span>{{row.actorName}}<small>{{label(row.actorRole)}}</small></span>
+    <span
+      ><b [attr.data-op]="row.operation">{{label(row.operation)}}</b>
+      @if(label(row.action)!==label(row.operation)){ {{label(row.action)}}
+      }</span
+    >
+    <span
+      >{{label(row.entityType)}}
+      @if(row.entityLabel!==label(row.entityType)){<small>{{row.entityLabel}}</small>}</span
+    >
+    <span>جزئیات ⌄</span>
+  </summary>
+  <section>
+    <p>شناسهٔ مدیر <bdi>{{row.actorAdminId}}</bdi></p>
+    <p>شناسهٔ موضوع <bdi>{{row.entityId}}</bdi></p>
+    <p>شناسهٔ درخواست <bdi>{{row.requestId}}</bdi></p>
+    @if(row.ip){
+    <p>نشانی اینترنتی <bdi>{{row.ip}}</bdi></p>
+    } @if(fields(row).length){
+    <table>
+      <thead>
+        <tr>
+          <th>ویژگی</th>
+          <th>پیش از تغییر</th>
+          <th>پس از تغییر</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for(key of fields(row);track key){
+        <tr>
+          <th>{{label(key)}}</th>
+          <td>{{display(key,row.before)}}</td>
+          <td>{{display(key,row.after)}}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+    }@else{
+    <p>مقداری برای نمایش ثبت نشده است.</p>
+    }
+  </section>
+</details>
+}@empty{
+<p>رویدادی با این مشخصات پیدا نشد.</p>
+}
+<footer>
+  <button [disabled]="page()===1" (click)="load(page()-1)">قبلی</button>صفحهٔ
+  {{fa(page())}}<button
+    [disabled]="page()*size>=total()"
+    (click)="load(page()+1)"
+  >
+    بعدی
+  </button>
+</footer>
+}

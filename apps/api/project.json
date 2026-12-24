@@ -180,6 +180,14 @@
         }
       }
     },
+    "test-admin-audit": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/admin-audit.integration.test.ts",
+        "env": { "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json" }
+      }
+    },
     "test-admin": {
       "executor": "nx:run-commands",
       "options": {

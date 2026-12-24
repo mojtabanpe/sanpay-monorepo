@@ -21,7 +21,10 @@ import { Request } from 'express';
 import { AdminJwtPayload } from './admin-auth.service';
 import { REQUIRED_ROLES } from './roles.decorator';
 
-export type AdminRequest = Request & { admin: AdminJwtPayload };
+export type AdminRequest = Request & {
+  admin: AdminJwtPayload;
+  auditName?: string;
+};
 
 @Injectable()
 export class AdminJwtGuard implements CanActivate {
@@ -92,6 +95,7 @@ export class AdminJwtGuard implements CanActivate {
     }
 
     (request as AdminRequest).admin = payload;
+    (request as AdminRequest).auditName = admin.name;
     return true;
   }
 }

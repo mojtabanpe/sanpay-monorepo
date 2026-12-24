@@ -69,8 +69,8 @@ export class AdminAuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: AdminLoginDto) {
-    return this.auth.login(dto.username, dto.password);
+  login(@Body() dto: AdminLoginDto, @Req() req: AdminRequest) {
+    return this.auth.login(dto.username, dto.password, req);
   }
 
   @Get('me')
@@ -106,7 +106,9 @@ export class AdminSettingsController {
   testSms(@Body() dto: TestSmsDto) {
     const phone = dto?.phone?.trim() ?? '';
     if (!/^09\d{9}$/.test(phone)) {
-      throw new BadRequestException('شماره موبایل باید ۱۱ رقم و با 09 شروع شود');
+      throw new BadRequestException(
+        'شماره موبایل باید ۱۱ رقم و با 09 شروع شود',
+      );
     }
     return this.sms.sendTestPlainText(phone);
   }
