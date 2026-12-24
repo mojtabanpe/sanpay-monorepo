@@ -138,6 +138,12 @@ export const appRoutes: Route[] = [
           ),
       },
       {
+        path: 'audit-logs',
+        canActivate: [superAdminGuard],
+        loadComponent: () =>
+          import('./pages/audit/audit').then((m) => m.AuditPage),
+      },
+      {
         path: 'admins',
         canActivate: [superAdminGuard],
         loadComponent: () =>

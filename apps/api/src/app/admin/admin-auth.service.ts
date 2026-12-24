@@ -1,3 +1,5 @@
+import { auditContext, auditScope } from '../prisma/audit';
+import type { Request } from 'express';
 import {
   BadRequestException,
   Injectable,
@@ -37,7 +39,7 @@ export class AdminAuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async login(username: string, password: string) {
+  async login(username: string, password: string, req?: Request) {
     const admin = await this.prisma.admin.findUnique({ where: { username } });
     if (!admin || !admin.isActive) {
       throw new UnauthorizedException('نام کاربری یا رمز عبور نادرست است');
@@ -46,10 +48,12 @@ export class AdminAuthService {
       throw new UnauthorizedException('نام کاربری یا رمز عبور نادرست است');
     }
 
-    await this.prisma.admin.update({
-      where: { id: admin.id },
-      data: { lastLoginAt: new Date() },
-    });
+    await auditScope.run(auditContext(admin, 'login', req), async () =>
+      this.prisma.admin.update({
+        where: { id: admin.id },
+        data: { lastLoginAt: new Date() },
+      }),
+    );
 
     const payload: AdminJwtPayload = {
       sub: admin.id,

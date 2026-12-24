@@ -182,6 +182,12 @@ const NAV: NavItem[] = [
     icon: 'M12 3v18M5 8h14M7 8l-3 7a3 3 0 0 0 6 0L7 8Zm10 0-3 7a3 3 0 0 0 6 0l-3-7Z',
   },
   {
+    path: '/audit-logs',
+    label: 'تاریخچهٔ تغییرات',
+    icon: 'M3 12a9 9 0 1 0 3-6L3 9m0-5v5h5m4-2v5l4 2',
+    superAdminOnly: true,
+  },
+  {
     path: '/admins',
     label: 'کاربران داشبورد',
     icon: 'M12 3l8 4v5c0 5-3.4 8.3-8 9-4.6-.7-8-4-8-9V7l8-4Zm0 7v4m0 3h.01',

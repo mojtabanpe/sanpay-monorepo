@@ -1043,3 +1043,27 @@ model Traveler {
   @@unique([employeeId, nationalCode])
   @@index([employeeId, lastUsedAt])
 }
+
+/// Generic actor snapshot, deliberately independent of the lifetime of Admin.
+model AdminAuditLog {
+  id           String   @id @default(dbgenerated("gen_random_uuid()"))
+  createdAt    DateTime @default(now())
+  actorAdminId String
+  actorName    String
+  actorRole    String
+  operation    String
+  action       String
+  entityType   String
+  entityId     String
+  entityLabel  String
+  before       Json?
+  after        Json?
+  ip           String?
+  userAgent    String?
+  requestId    String
+
+  @@index([createdAt, id])
+  @@index([actorAdminId, createdAt])
+  @@index([entityType, entityId])
+  @@index([requestId])
+}

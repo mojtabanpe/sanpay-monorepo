@@ -1,3 +1,5 @@
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { AdminAuditInterceptor, AdminAuditController } from './admin-audit';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AvatarsModule } from '../avatars/avatars.module';
@@ -28,6 +30,7 @@ import {
 @Module({
   imports: [AuthModule, AvatarsModule],
   controllers: [
+    AdminAuditController,
     AdminAuthController,
     AdminSettingsController,
     AdminUsersController,
@@ -39,6 +42,7 @@ import {
     AdminReportsController,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: AdminAuditInterceptor },
     AdminAuthService,
     AdminCompaniesService,
     AdminEmployeesService,
