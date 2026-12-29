@@ -6,6 +6,34 @@
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f2f4f7" />
+    <!-- Run before first paint, even if the previous install.js is cached. -->
+    <script id="installed-launch">
+      (() => {
+        const installed = window.matchMedia?.(
+          '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)',
+        );
+        // Browser fullscreen and unrelated Android referrers are ordinary web visits.
+        if (
+          !navigator.standalone &&
+          !installed?.matches &&
+          !/SanpayNative\//i.test(navigator.userAgent) &&
+          !/^android-app:\/\/ir\.sanpai\.(app|store)(\/|$)/i.test(document.referrer)
+        ) return;
+
+        document.documentElement.dataset.installedLaunch = 'true';
+        document.querySelector('meta[name="theme-color"]').content = '#ffffff';
+        document.addEventListener('DOMContentLoaded', () => document.body.replaceChildren(), { once: true });
+      })();
+    </script>
+    <style>
+      html[data-installed-launch] {
+        background: #fff !important;
+        color-scheme: only light;
+      }
+      html[data-installed-launch] body {
+        display: none !important;
+      }
+    </style>
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -14,7 +42,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="صنعت‌پی فروشگاه" />
     <link rel="stylesheet" href="/install.css" />
-    <script defer src="/install.js" data-apk="https://github.com/mojtabanpe/sanpay-monorepo/releases/download/android-v1.0.29/sanpay-store.apk"></script>
+    <script defer src="/worker-policy.js"></script>
+    <script defer src="/install.js?v=44" data-apk="https://github.com/mojtabanpe/sanpay-monorepo/releases/download/android-v1.0.29/sanpay-store.apk"></script>
   </head>
   <body>
     <store-root></store-root>

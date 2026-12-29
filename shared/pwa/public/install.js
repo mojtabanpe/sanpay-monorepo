@@ -1,9 +1,25 @@
 (() => {
   if (location.protocol === 'https:' && 'serviceWorker' in navigator) {
-    navigator.serviceWorker
-      .register('/sw.js', { updateViaCache: 'none' })
-      .catch(() => console.warn('Offline support unavailable'));
+    const workers = navigator.serviceWorker;
+    if (self.sanpayOfflineEnabled === true) {
+      workers
+        .register('/sw.js', { updateViaCache: 'none' })
+        .catch(() => console.warn('Offline support unavailable'));
+    } else if (self.sanpayOfflineEnabled === false) {
+      // Prompt an online update of our existing worker, including on deep links.
+      workers
+        .getRegistration('/')
+        .then((registration) => {
+          if (
+            registration?.scope === location.origin + '/' &&
+            registration.active?.scriptURL === location.origin + '/sw.js'
+          )
+            return registration.update();
+        })
+        .catch(() => console.warn('Offline update unavailable'));
+    }
   }
+  if (document.documentElement.dataset.installedLaunch) return;
 
   const ua = navigator.userAgent;
   if (ua.includes('SanpayNative/')) return;

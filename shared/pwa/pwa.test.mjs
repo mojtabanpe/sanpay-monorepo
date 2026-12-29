@@ -43,7 +43,7 @@ for (const [app, title, origin, start] of [
       doc.querySelector('link[rel=manifest]').href,
       '/manifest.webmanifest',
     );
-    assert.ok(doc.querySelector('script[src="/install.js"]'));
+    assert.ok(doc.querySelector('script[src="/install.js?v=44"]'));
     assert.deepEqual(
       manifest.icons.map((icon) => icon.sizes),
       ['192x192', '512x512', '512x512'],
@@ -61,7 +61,14 @@ for (const [app, title, origin, start] of [
       assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), sizes);
     }
     if (process.env.PWA_DIST)
-      for (const file of ['sw.js', 'install.js', 'install.css', 'offline.html'])
+      for (const file of [
+        'sw.js',
+        'worker-policy.js',
+        'offline-worker.js',
+        'install.js',
+        'install.css',
+        'offline.html',
+      ])
         assert.equal(read(root + file), publicFile(file));
   });
   test(app + ' Safari install help closes persistently', () => {
@@ -124,7 +131,7 @@ test('only anonymous offline document is cached; sensitive traffic bypasses work
       return new Response(html, { headers: { 'content-type': 'text/html' } });
     },
   };
-  runInNewContext(publicFile('sw.js'), context);
+  loadWorker(context, true);
   const install = () => {
     let pending;
     events.install({
@@ -172,23 +179,80 @@ test('only anonymous offline document is cached; sensitive traffic bypasses work
   assert.deepEqual([...saved.keys()], ['/offline.html']);
 });
 
-test('registers the worker over HTTPS even when already installed', () => {
-  const calls = [];
-  runInNewContext(publicFile('install.js'), {
-    location: { protocol: 'https:' },
-    navigator: {
-      userAgent: safari,
-      standalone: true,
-      serviceWorker: {
-        register: async (url, options) =>
-          calls.push([url, options.updateViaCache]),
-      },
+function loadWorker(context, restore = false) {
+  context.importScripts = (url) => {
+    const source = publicFile(url.slice(1));
+    runInNewContext(
+      restore && url === '/worker-policy.js'
+        ? source.replace('Enabled = false', 'Enabled = true')
+        : source,
+      context,
+    );
+  };
+  runInNewContext(publicFile('sw.js'), context);
+}
+
+test('retirement skips waiting, clears only the old cache and unregisters', async () => {
+  const events = {};
+  const actions = [];
+  loadWorker({
+    self: {
+      addEventListener: (name, fn) => (events[name] = fn),
+      skipWaiting: async () => actions.push('skip'),
+      registration: { unregister: async () => actions.push('unregister') },
     },
+    caches: { delete: async (name) => actions.push(name) },
   });
-  assert.deepEqual(calls, [['/sw.js', 'none']]);
+  assert.equal(events.fetch, undefined);
+  for (const phase of ['install', 'activate']) {
+    let pending;
+    events[phase]({ waitUntil: (promise) => (pending = promise) });
+    await pending;
+  }
+  assert.deepEqual(actions, ['skip', 'sanpay-offline-v1', 'unregister']);
 });
 
-function android(app, { native = false, standalone = false, referrer, path = '/' } = {}) {
+test('disabled policy updates only our old registration, restored policy registers', async () => {
+  const origin = 'https://store.sanpai.ir';
+  for (const [script, restore, expected] of [
+    [null, false, []],
+    ['/other.js', false, []],
+    ['/sw.js', false, ['update']],
+    [null, true, ['/sw.js', 'none']],
+  ]) {
+    const calls = [];
+    const context = {
+      self: {},
+      location: { protocol: 'https:', origin },
+      document: { documentElement: { dataset: { installedLaunch: 'true' } } },
+      navigator: {
+        serviceWorker: {
+          getRegistration: async () =>
+            script && {
+              scope: origin + '/',
+              active: { scriptURL: origin + script },
+              update: async () => calls.push('update'),
+            },
+          register: async (url, options) =>
+            calls.push(url, options.updateViaCache),
+        },
+      },
+    };
+    const policy = publicFile('worker-policy.js');
+    runInNewContext(
+      restore ? policy.replace('Enabled = false', 'Enabled = true') : policy,
+      context,
+    );
+    runInNewContext(publicFile('install.js'), context);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, expected);
+  }
+});
+
+function android(
+  app,
+  { native = false, standalone = false, referrer, path = '/' } = {},
+) {
   const root = process.env.PWA_DIST
     ? '../../dist/apps/' + app + '/browser/'
     : '../../apps/' + app + '/public/';
@@ -207,10 +271,12 @@ function android(app, { native = false, standalone = false, referrer, path = '/'
   const doc = window.document;
   window.matchMedia = () => ({ matches: standalone });
   Object.defineProperty(window.navigator, 'userAgent', {
-    value: 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36' + (native ? ' SanpayNative/1.0.29' : ''),
+    value:
+      'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36' +
+      (native ? ' SanpayNative/1.0.29' : ''),
   });
   Object.defineProperty(doc, 'currentScript', {
-    value: doc.querySelector('script[src="/install.js"]'),
+    value: doc.querySelector('script[src="/install.js?v=44"]'),
   });
   const run = () => window.eval(publicFile('install.js'));
   run();
@@ -241,7 +307,10 @@ for (const [app, title, file] of [
       );
       assert.equal(banner().querySelectorAll('button').length, 1);
       assert.equal(banner().querySelectorAll('a').length, 1);
-      assert.doesNotMatch(banner().textContent, /نصب اپ|سه‌نقطه|Add to Home Screen/);
+      assert.doesNotMatch(
+        banner().textContent,
+        /نصب اپ|سه‌نقطه|Add to Home Screen/,
+      );
       banner().querySelector('.sp-install-close').click();
       run();
       assert.equal(banner(), null);
@@ -271,10 +340,122 @@ for (const [app, title, file] of [
 
 test('Android never requests browser installation and hides an empty banner', () => {
   const { window, doc, banner, run } = android('app', { path: '/login' });
-  assert.doesNotMatch(publicFile('install.js'), /beforeinstallprompt|appinstalled/);
+  assert.doesNotMatch(
+    publicFile('install.js'),
+    /beforeinstallprompt|appinstalled/,
+  );
   banner().remove();
   doc.currentScript.removeAttribute('data-apk');
   run();
   assert.equal(banner(), null);
   window.close();
 });
+
+for (const [app, start] of [
+  ['app', '/home'],
+  ['store', '/'],
+]) {
+  const index = read(
+    process.env.PWA_DIST
+      ? '../../dist/apps/' + app + '/browser/index.html'
+      : '../../apps/' + app + '/src/index.html',
+  );
+  const origin =
+    app === 'app' ? 'https://sanpai.ir' : 'https://store.sanpai.ir';
+  test(
+    app +
+      ' old worker retrieves the new shell online over the old offline cache',
+    async () => {
+      const events = {};
+      let connected = false;
+      const context = {
+        self: {
+          location: { origin },
+          addEventListener: (name, fn) => (events[name] = fn),
+        },
+        URL,
+        Response,
+        caches: {
+          open: async () => ({
+            match: async () => new Response(publicFile('offline.html')),
+          }),
+        },
+        fetch: async (request, options) => {
+          assert.equal(options.cache, 'no-store');
+          if (!connected) throw Error('offline');
+          return new Response(index);
+        },
+      };
+      runInNewContext(publicFile('offline-worker.js'), context);
+      const launch = async () => {
+        let response;
+        events.fetch({
+          request: { mode: 'navigate', method: 'GET', url: origin + start },
+          respondWith: (p) => (response = p),
+        });
+        return (await response).text();
+      };
+      assert.match(await launch(), /sanpay-offline/);
+      connected = true;
+      assert.match(await launch(), /installed-launch/);
+    },
+  );
+  for (const [name, blank, mode, referrer] of [
+    ['Flutter 1.0.29', true],
+    ['PWA', true, 'standalone'],
+    ['iOS', true],
+    ['TWA', true, 'browser', 'android-app://ir.sanpai.' + app + '/'],
+    [
+      'unrelated',
+      false,
+      'browser',
+      'android-app://ir.sanpai.' + app + '.other/',
+    ],
+    ['mobile', false, 'browser'],
+    ['desktop', false, 'fullscreen'],
+  ]) {
+    test(app + ' ' + name, async () => {
+      const { window } = new JSDOM(
+        index.replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, (css) =>
+          css.includes('data-installed-launch') ? css : '',
+        ),
+        { url: origin + start, referrer, runScripts: 'outside-only' },
+      );
+      const doc = window.document;
+      window.matchMedia = (query) => ({
+        matches: query.includes('(display-mode: ' + mode + ')'),
+      });
+      Object.defineProperty(window.navigator, 'standalone', {
+        value: name === 'iOS',
+      });
+      Object.defineProperty(window.navigator, 'userAgent', {
+        value:
+          name === 'Flutter 1.0.29'
+            ? 'Android SanpayNative/1.0.29'
+            : name === 'desktop'
+              ? 'Chrome'
+              : 'Android',
+      });
+      window.eval(doc.querySelector('#installed-launch').textContent);
+      assert.equal(
+        doc.documentElement.dataset.installedLaunch === 'true',
+        blank,
+      );
+      assert.equal(window.getComputedStyle(doc.body).display === 'none', blank);
+      if (blank) {
+        assert.equal(
+          window.getComputedStyle(doc.documentElement).backgroundColor,
+          'rgb(255, 255, 255)',
+        );
+        window.eval(publicFile('worker-policy.js'));
+        window.eval(publicFile('install.js'));
+        await new Promise((resolve) =>
+          window.addEventListener('DOMContentLoaded', resolve),
+        );
+        assert.equal(doc.body.innerHTML, '');
+      }
+      assert.equal(window.location.href, origin + start);
+      window.close();
+    });
+  }
+}
