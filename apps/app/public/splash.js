@@ -1,5 +1,6 @@
 /* Runs before Angular: the splash must also work while application chunks load. */
 (() => {
+  if (document.documentElement.dataset.installedLaunch) return;
   const splash = document.getElementById('sanpay-splash');
   if (!splash) return;
   splash.dataset.startedAt = String(performance.now());

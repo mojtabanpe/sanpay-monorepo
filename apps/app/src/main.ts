@@ -22,30 +22,32 @@ function signalBoot(state: 'ready' | 'failed'): void {
   }
 }
 
-bootstrapApplication(App, appConfig)
-  .then(async (app) => {
-    const router = app.injector.get(Router);
-    if (!router.navigated) {
-      await firstValueFrom(
-        router.events.pipe(
-          filter((event) => event instanceof NavigationEnd),
-          take(1),
-        ),
-      );
-    }
-    // Keep the development splash visible for at least three seconds.
-    if (isDevMode()) {
-      const remaining = 3000 - (performance.now() - splashStartedAt);
-      if (remaining > 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+if (!document.documentElement.dataset['installedLaunch']) {
+  bootstrapApplication(App, appConfig)
+    .then(async (app) => {
+      const router = app.injector.get(Router);
+      if (!router.navigated) {
+        await firstValueFrom(
+          router.events.pipe(
+            filter((event) => event instanceof NavigationEnd),
+            take(1),
+          ),
+        );
       }
-    }
-    // Let the initial lazy route paint before fading away the splash.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => signalBoot('ready')),
-    );
-  })
-  .catch((error) => {
-    monitor.handleError(error);
-    signalBoot('failed');
-  });
+      // Keep the development splash visible for at least three seconds.
+      if (isDevMode()) {
+        const remaining = 3000 - (performance.now() - splashStartedAt);
+        if (remaining > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+        }
+      }
+      // Let the initial lazy route paint before fading away the splash.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => signalBoot('ready')),
+      );
+    })
+    .catch((error) => {
+      monitor.handleError(error);
+      signalBoot('failed');
+    });
+}
