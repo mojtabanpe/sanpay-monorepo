@@ -157,3 +157,22 @@ export function gatewayStatusVariant(
       return 'secondary';
   }
 }
+
+// ─── هزینه‌های سایت ─────────────────────────────────────────────────────────
+
+export const SITE_COST_PERIOD_LABELS: Record<string, string> = {
+  WARRANTY: 'دورهٔ تضمین',
+  SUPPORT: 'دورهٔ پشتیبانی',
+};
+
+export const SITE_COST_STATUS_LABELS: Record<string, string> = {
+  UNPAID: 'پرداخت‌نشده',
+  PAID: 'پرداخت‌شده',
+};
+
+/** رنگ نشان وضعیت پرداخت هزینه — قرمز برای پرداخت‌نشده، سبز برای پرداخت‌شده */
+export function siteCostStatusVariant(
+  status: string,
+): 'default' | 'destructive' {
+  return status === 'PAID' ? 'default' : 'destructive';
+}

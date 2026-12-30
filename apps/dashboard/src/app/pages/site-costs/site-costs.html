@@ -1,0 +1,298 @@
+<div class="flex w-full flex-col gap-5">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">هزینه‌های سایت</h1>
+      <p class="text-muted-foreground text-sm">
+        کارهای پولی انجام‌شده در دورهٔ تضمین و پشتیبانی — فقط برای مدیر ارشد.
+      </p>
+    </div>
+    <button hlmBtn [disabled]="saving()" (click)="openCreate()">
+      هزینهٔ جدید
+    </button>
+  </header>
+
+  @if (notice()) {
+  <div hlmAlert role="status">
+    <p hlmAlertDescription>{{ notice() }}</p>
+  </div>
+  }
+
+  <!-- کارت‌های خلاصه — روی همهٔ رکوردها، مستقل از فیلتر -->
+  <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div hlmCard>
+      <div hlmCardHeader class="pb-2">
+        <p class="text-muted-foreground text-xs">جمع کل هزینه‌ها</p>
+        <h2 hlmCardTitle class="text-xl">{{ toman(summary().totalAmount) }}</h2>
+      </div>
+    </div>
+    <div hlmCard>
+      <div hlmCardHeader class="pb-2">
+        <p class="text-muted-foreground text-xs">پرداخت‌شده</p>
+        <h2 hlmCardTitle class="text-xl">{{ toman(summary().paidAmount) }}</h2>
+      </div>
+    </div>
+    <div hlmCard>
+      <div hlmCardHeader class="pb-2">
+        <p class="text-muted-foreground text-xs">پرداخت‌نشده</p>
+        <h2 hlmCardTitle class="text-xl">{{ toman(summary().unpaidAmount) }}</h2>
+      </div>
+    </div>
+    <div hlmCard>
+      <div hlmCardHeader class="pb-2">
+        <p class="text-muted-foreground text-xs">تعداد موارد</p>
+        <h2 hlmCardTitle class="text-xl">{{ fa(summary().count) }}</h2>
+      </div>
+    </div>
+  </section>
+
+  <!-- فیلترها -->
+  <section hlmCard>
+    <div hlmCardContent class="grid gap-4 pt-6 md:grid-cols-4">
+      <hlm-field>
+        <label hlmFieldLabel for="sc-period">دوره</label>
+        <hlm-select
+          [value]="periodFilter()"
+          [itemToString]="periodLabel.bind(this)"
+          (valueChange)="onPeriodChange($event)"
+        >
+          <hlm-select-trigger id="sc-period" class="w-full">
+            <hlm-select-value placeholder="همهٔ دوره‌ها" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-item value="">همهٔ دوره‌ها</hlm-select-item>
+            @for (period of periods; track period) {
+            <hlm-select-item [value]="period">{{
+              periodLabels[period]
+            }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </hlm-select>
+      </hlm-field>
+      <hlm-field>
+        <label hlmFieldLabel for="sc-status">وضعیت پرداخت</label>
+        <hlm-select
+          [value]="statusFilter()"
+          [itemToString]="statusLabel.bind(this)"
+          (valueChange)="onStatusChange($event)"
+        >
+          <hlm-select-trigger id="sc-status" class="w-full">
+            <hlm-select-value placeholder="همهٔ وضعیت‌ها" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-item value="">همهٔ وضعیت‌ها</hlm-select-item>
+            @for (status of statuses; track status) {
+            <hlm-select-item [value]="status">{{
+              statusLabels[status]
+            }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </hlm-select>
+      </hlm-field>
+      <div class="flex items-end gap-2">
+        <button hlmBtn variant="ghost" (click)="clearFilters()">
+          پاک‌کردن فیلتر
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- فهرست هزینه‌ها -->
+  <section hlmCard class="w-full">
+    <div hlmCardContent class="pt-6">
+      <div hlmTableContainer>
+        <table hlmTable class="w-full">
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh>عنوان</th>
+              <th hlmTh>دوره</th>
+              <th hlmTh>مبلغ</th>
+              <th hlmTh>تاریخ انجام کار</th>
+              <th hlmTh>وضعیت پرداخت</th>
+              <th hlmTh>تاریخ تسویه</th>
+              <th hlmTh>یادداشت</th>
+              <th hlmTh></th>
+            </tr>
+          </thead>
+          <tbody hlmTBody>
+            @for (row of rows(); track row.id) {
+            <tr hlmTr>
+              <td hlmTd class="font-medium">
+                {{ row.title }}
+                @if (row.description) {
+                <span class="text-muted-foreground block text-xs font-normal">{{
+                  row.description
+                }}</span>
+                }
+              </td>
+              <td hlmTd>
+                <span hlmBadge variant="outline">{{
+                  periodLabels[row.period]
+                }}</span>
+              </td>
+              <td hlmTd class="whitespace-nowrap">{{ toman(row.amount) }}</td>
+              <td hlmTd class="whitespace-nowrap">{{ jalali(row.workDate) }}</td>
+              <td hlmTd>
+                <span hlmBadge [variant]="statusVariant(row.status)">{{
+                  statusLabels[row.status]
+                }}</span>
+              </td>
+              <td hlmTd class="text-muted-foreground whitespace-nowrap text-xs">
+                {{ row.paidAt ? jalali(row.paidAt) : '—' }}
+              </td>
+              <td hlmTd class="text-muted-foreground max-w-40 truncate text-xs">
+                {{ row.note || '—' }}
+              </td>
+              <td hlmTd>
+                <div class="flex items-center gap-1">
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="sm"
+                    [disabled]="saving()"
+                    (click)="openEdit(row)"
+                  >
+                    ویرایش
+                  </button>
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="sm"
+                    [disabled]="saving()"
+                    (click)="toggleStatus(row)"
+                  >
+                    {{ row.status === 'PAID' ? 'پرداخت‌نشده' : 'پرداخت‌شده' }}
+                  </button>
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="sm"
+                    [disabled]="saving()"
+                    (click)="remove(row)"
+                  >
+                    حذف
+                  </button>
+                </div>
+              </td>
+            </tr>
+            } @empty {
+            <tr hlmTr>
+              <td hlmTd colspan="8" class="text-muted-foreground py-8 text-center">
+                {{ loading() ? 'در حال بارگذاری…' : 'هنوز هزینه‌ای ثبت نشده است.' }}
+              </td>
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- دیالوگ ایجاد/ویرایش -->
+<hlm-dialog [state]="dialogOpen()" (stateChanged)="dialogOpen.set($event)">
+  <hlm-dialog-content
+    *hlmDialogPortal
+    class="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+  >
+    <div hlmDialogHeader>
+      <h2 hlmDialogTitle>
+        {{ editing() ? 'ویرایش هزینهٔ سایت' : 'هزینهٔ جدید' }}
+      </h2>
+      <p hlmDialogDescription>
+        عنوان و مبلغ (ریال) اجباری‌اند؛ تاریخ انجام کار با تقویم شمسی انتخاب
+        می‌شود.
+      </p>
+    </div>
+    <div class="grid gap-4">
+      <hlm-field>
+        <label hlmFieldLabel for="sc-title">عنوان کار/تغییر</label>
+        <input
+          id="sc-title"
+          hlmInput
+          class="w-full"
+          [value]="form().title"
+          (input)="updateForm('title', $any($event.target).value)"
+        />
+      </hlm-field>
+      <hlm-field>
+        <label hlmFieldLabel for="sc-description">شرح کار انجام‌شده</label>
+        <textarea
+          id="sc-description"
+          hlmTextarea
+          rows="2"
+          class="w-full"
+          [value]="form().description"
+          (input)="updateForm('description', $any($event.target).value)"
+        ></textarea>
+      </hlm-field>
+      <div class="grid gap-4 md:grid-cols-2">
+        <hlm-field>
+          <label hlmFieldLabel for="sc-form-period">دوره</label>
+          <hlm-toggle-group
+            [spacing]="2"
+            [value]="form().period"
+            (valueChange)="updateForm('period', $any($event))"
+          >
+            @for (period of periods; track period) {
+            <button hlmToggleGroupItem [value]="period">
+              {{ periodLabels[period] }}
+            </button>
+            }
+          </hlm-toggle-group>
+        </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="sc-amount">مبلغ (ریال)</label>
+          <input
+            id="sc-amount"
+            hlmInput
+            class="w-full"
+            dir="ltr"
+            inputmode="numeric"
+            placeholder="0"
+            [value]="form().amount"
+            (input)="updateForm('amount', $any($event.target).value)"
+          />
+        </hlm-field>
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <hlm-field>
+          <label hlmFieldLabel for="sc-workdate">تاریخ انجام کار</label>
+          <hlm-date-picker
+            sanpayDatePickerWidth
+            captionLayout="dropdown"
+            id="sc-workdate"
+            [date]="formWorkDate()"
+            (dateChange)="onFormDateChange($event)"
+          >
+            <hlm-date-picker-trigger class="w-full">
+              {{ form().workDateIso ? jalali(form().workDateIso) : 'انتخاب تاریخ' }}
+            </hlm-date-picker-trigger>
+          </hlm-date-picker>
+        </hlm-field>
+        <hlm-field>
+          <label hlmFieldLabel for="sc-note">یادداشت / شماره مرجع</label>
+          <input
+            id="sc-note"
+            hlmInput
+            class="w-full"
+            [value]="form().note"
+            (input)="updateForm('note', $any($event.target).value)"
+          />
+        </hlm-field>
+      </div>
+    </div>
+    <div hlmDialogFooter>
+      <button
+        hlmBtn
+        variant="outline"
+        [disabled]="saving()"
+        (click)="closeDialog()"
+      >
+        انصراف
+      </button>
+      <button hlmBtn [disabled]="saving()" (click)="save()">
+        {{ saving() ? 'در حال ذخیره…' : editing() ? 'ذخیرهٔ ویرایش' : 'ثبت هزینه' }}
+      </button>
+    </div>
+  </hlm-dialog-content>
+</hlm-dialog>

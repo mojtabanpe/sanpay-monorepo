@@ -33,6 +33,10 @@ import {
   WalletDeletionResult,
   BulkAllocateInput,
   BulkAllocateResult,
+  CreateSiteCostInput,
+  SiteCost,
+  SiteCostListResponse,
+  UpdateSiteCostInput,
   ImportEmployeesInput,
   ImportEmployeesResult,
   CreateEmployeeInput,
@@ -570,6 +574,25 @@ export class AdminApiService {
     anchor.download = `sanpay-${report}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  // ─── هزینه‌های سایت (فقط SUPER_ADMIN) ──────────────────────────────────
+  siteCosts(query: Query = {}) {
+    return this.get<SiteCostListResponse>('/api/admin/site-costs', query);
+  }
+
+  createSiteCost(input: CreateSiteCostInput) {
+    return this.post<SiteCost>('/api/admin/site-costs', input);
+  }
+
+  updateSiteCost(id: string, input: UpdateSiteCostInput) {
+    return this.patch<SiteCost>(`/api/admin/site-costs/${id}`, input);
+  }
+
+  deleteSiteCost(id: string) {
+    return firstValueFrom(
+      this.http.delete<{ ok: boolean }>(`/api/admin/site-costs/${id}`),
+    );
   }
 
   private get<T>(url: string, query: Query = {}) {

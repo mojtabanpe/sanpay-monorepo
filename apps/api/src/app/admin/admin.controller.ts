@@ -25,6 +25,7 @@ import {
 import { SmsService } from '../auth/sms.service';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCompaniesService } from './admin-companies.service';
+import { AdminSiteCostsService } from './admin-site-costs.service';
 import { AdminEmployeesService } from './admin-employees.service';
 import { AdminJwtGuard, AdminRequest } from './admin-jwt.guard';
 import { AdminReportsService } from './admin-reports.service';
@@ -59,6 +60,11 @@ import {
   UpdateWalletDefinitionDto,
   DeleteWalletDefinitionDto,
 } from './dto/admin.dto';
+import {
+  CreateSiteCostDto,
+  SiteCostQueryDto,
+  UpdateSiteCostDto,
+} from './dto/site-cost.dto';
 import { AdminAccess, AnyAdminPermission } from './permissions.decorator';
 import { Roles, WRITE_ROLES } from './roles.decorator';
 
@@ -435,6 +441,38 @@ export class AdminReportsController {
   @Get('flight-bookings')
   flightBookings(@Query() query: FlightBookingQueryDto) {
     return this.reports.flightBookings(query);
+  }
+}
+
+/**
+ * «هزینه‌های سایت» — دورهٔ تضمین/پشتیبانی — فقط مدیر ارشد.
+ * بدون نشست 401 و برای هر نقش غیر از SUPER_ADMIN حتماً 403.
+ * ثبت تغییرات در AdminAuditLog توسط AdminAuditInterceptor + تریگر دیتابیس انجام می‌شود.
+ */
+@Controller('admin/site-costs')
+@UseGuards(AdminJwtGuard)
+@Roles('SUPER_ADMIN')
+export class AdminSiteCostsController {
+  constructor(private readonly siteCosts: AdminSiteCostsService) {}
+
+  @Get()
+  list(@Query() query: SiteCostQueryDto) {
+    return this.siteCosts.list(query);
+  }
+
+  @Post()
+  create(@Body() dto: CreateSiteCostDto) {
+    return this.siteCosts.create(dto);
+  }
+
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() dto: UpdateSiteCostDto) {
+    return this.siteCosts.update(id, dto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.siteCosts.remove(id);
   }
 }
 

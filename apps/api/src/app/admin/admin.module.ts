@@ -5,6 +5,7 @@ import { AuthModule } from '../auth/auth.module';
 import { AvatarsModule } from '../avatars/avatars.module';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCompaniesService } from './admin-companies.service';
+import { AdminSiteCostsService } from './admin-site-costs.service';
 import { AdminEmployeesService } from './admin-employees.service';
 import { AdminJwtGuard } from './admin-jwt.guard';
 import { AdminReportsService } from './admin-reports.service';
@@ -18,6 +19,7 @@ import {
   AdminEmployeesController,
   AdminReportsController,
   AdminSettingsController,
+  AdminSiteCostsController,
   AdminStoresController,
   AdminUsersController,
   AdminWalletsController,
@@ -40,10 +42,12 @@ import {
     AdminStoresController,
     AdminWalletsController,
     AdminReportsController,
+    AdminSiteCostsController,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: AdminAuditInterceptor },
     AdminAuthService,
+    AdminSiteCostsService,
     AdminCompaniesService,
     AdminEmployeesService,
     AdminStoresService,

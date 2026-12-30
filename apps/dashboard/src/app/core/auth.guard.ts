@@ -27,7 +27,9 @@ export const adminPermissionGuard: CanActivateChildFn = async (route) => {
     return router.createUrlTree(['/login']);
   }
   if (
-    ['admins', 'audit-logs'].includes(route.routeConfig?.path ?? '') &&
+    ['admins', 'audit-logs', 'site-costs'].includes(
+      route.routeConfig?.path ?? '',
+    ) &&
     !auth.isSuperAdmin()
   ) {
     return router.parseUrl(auth.landingPath());

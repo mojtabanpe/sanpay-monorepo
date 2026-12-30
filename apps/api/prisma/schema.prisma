@@ -1072,3 +1072,34 @@ model AdminAuditLog {
   @@index([entityType, entityId])
   @@index([requestId])
 }
+
+// ─── هزینه‌های سایت (دورهٔ تضمین/پشتیبانی) ─────────────────────────────────────
+
+enum SiteCostPeriod {
+  WARRANTY
+  SUPPORT
+}
+
+enum SiteCostPaymentStatus {
+  UNPAID
+  PAID
+}
+
+/// Site operational costs; audited via the capture_admin_write trigger.
+model SiteCost {
+  id          String               @id @default(dbgenerated("gen_random_uuid()"))
+  title       String
+  description String?
+  period      SiteCostPeriod       @default(WARRANTY)
+  /// Amount in rials; always a non-negative integer.
+  amount      BigInt
+  workDate    DateTime
+  status      SiteCostPaymentStatus @default(UNPAID)
+  paidAt      DateTime?
+  note        String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  @@index([period, status])
+  @@index([workDate])
+}
