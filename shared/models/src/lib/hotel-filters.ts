@@ -30,6 +30,15 @@ export const MIN_HOTEL_STARS = 3;
  * گذاشته می‌شود (`unknownOk = false`)، ولی وقتی هتلی مشخص با شناسه خواسته
  * شده و پاسخ تأمین‌کننده ستاره ندارد (`unknownOk = true`) جلوی رزرو را نمی‌گیرد.
  */
+/**
+ * حداقل ستاره‌ای که واقعاً سمت سرور به تأمین‌کننده داده می‌شود: هرچه کلاینت
+ * بفرستد، کمتر از `MIN_HOTEL_STARS` هرگز اعمال نمی‌شود تا شمارندهٔ «X اقامتگاه پیدا
+ * شد» دقیقاً با تعداد واقعی هتل‌های ۳ ستاره به بالا منطبق بماند.
+ */
+export function effectiveHotelMinRate(requested: number): number {
+  return Math.max(requested || 0, MIN_HOTEL_STARS);
+}
+
 export function allowedHotelRate(rate: number, unknownOk = false): boolean {
   if (!rate) return unknownOk;
   return rate >= MIN_HOTEL_STARS;

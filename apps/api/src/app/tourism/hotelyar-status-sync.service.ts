@@ -1,8 +1,9 @@
 import { egLive, matchesEg } from './eg-reservation';
+import { hotelyarEnabled } from './hotelyar-enabled';
 import { GrsClient } from './providers/eghamat24/grs.types';
 import { Injectable, Optional, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { HotelBooking } from '../../generated/prisma/client';
+import { HotelBooking, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GdsClient, GdsReserveReport } from './providers/hotelyar/gds.types';
 import {
@@ -213,13 +214,19 @@ export class HotelyarStatusSync {
     after: string | null,
     pendingOnly = false,
   ): Promise<HotelBooking[]> {
-    return this.prisma.hotelBooking.findMany({
-      where: {
-        OR: [
+    // هتل‌یار غیرفعال ⇒ رزروهای hy خودکار استعلام نمی‌شوند (صفر call به API او)
+    const hyCondition: Prisma.HotelBookingWhereInput[] = hotelyarEnabled()
+      ? [
           {
             provider: 'hy',
             status: pendingOnly ? 'PENDING' : { in: [...OPEN_STATUSES] },
           },
+        ]
+      : [];
+    return this.prisma.hotelBooking.findMany({
+      where: {
+        OR: [
+          ...hyCondition,
           { provider: 'eg', status: 'PENDING', refundReviewRequired: false },
         ],
         providerReserveId: { not: null },
@@ -320,6 +327,8 @@ export class HotelyarStatusSync {
         : await this.webhook.confirmPending(booking);
       return { ...outcome, result: changed ? 'applied' : 'duplicate' };
     }
+    // هتل‌یار غیرفعال ⇒ رزروهای legacyِ hy خودکار استعلام نمی‌شوند (صفر call)
+    if (!hotelyarEnabled()) return { ...base, result: 'no-change' };
     const inspected = await this.inspect(booking);
     if (inspected.result === 'unsupported') {
       return { ...base, result: 'no-change' };

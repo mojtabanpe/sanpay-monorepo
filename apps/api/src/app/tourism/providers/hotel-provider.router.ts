@@ -9,8 +9,9 @@
  * بدون اینکه لازم باشد دوباره دربارهٔ شهر تصمیم بگیریم.
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TourismCity } from '@sanpay/models';
+import { hotelyarEnabled } from '../hotelyar-enabled';
 import { Eghamat24Provider } from './eghamat24/eghamat24.provider';
 import { HotelProvider } from './hotel-provider';
 import { HotelyarProvider } from './hotelyar/hotelyar.provider';
@@ -50,18 +51,29 @@ export class HotelProviderRouter {
     ).map(normalizeCityName);
   }
 
-  /** همهٔ تأمین‌کننده‌ها — برای عملیاتی که باید روی هر دو اجرا شود */
+  /** همهٔ تأمین‌کننده‌های فعال — برای عملیاتی که باید روی هر کدام اجرا شود */
   all(): HotelProvider[] {
-    return [this.hotelyar, this.eghamat24];
+    // هتل‌یار غیرفعال ⇒ فقط اقامت۲۴
+    return hotelyarEnabled()
+      ? [this.hotelyar, this.eghamat24]
+      : [this.eghamat24];
   }
 
   byKey(key: ProviderKey): HotelProvider {
     return this.providers[key];
   }
 
-  /** تأمین‌کنندهٔ صاحب یک شناسه */
+  /**
+   * تأمین‌کنندهٔ صاحب یک شناسه — فقط برای مسیرهای کاتالوگ/جست‌وجو.
+   * وقتی هتل‌یار غیرفعال است، شناسهٔ `hy:*` به او نمی‌رود (404) تا هیچ
+   * call ای به API او نزنیم؛ رزروهای قبلی `hy` فقط از دیتابیس سرو می‌شوند.
+   */
   forId(id: string): HotelProvider {
-    return this.providers[providerOf(id)];
+    const key = providerOf(id);
+    if (key === 'hy' && !hotelyarEnabled()) {
+      throw new NotFoundException('مورد درخواستی در دسترس نیست');
+    }
+    return this.providers[key];
   }
 
   /**
@@ -72,6 +84,12 @@ export class HotelProviderRouter {
    * نماند.
    */
   async cities(): Promise<TourismCity[]> {
+    // هتل‌یار غیرفعال: کل شهرها از اقامت۲۴ — بدون هیچ تماس با هتل‌یار
+    if (!hotelyarEnabled()) {
+      const cities = await this.safeCities(this.eghamat24);
+      return cities.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+    }
+
     const [hotelyarCities, eghamat24Cities] = await Promise.all([
       this.safeCities(this.hotelyar),
       this.safeCities(this.eghamat24),
@@ -93,6 +111,8 @@ export class HotelProviderRouter {
    * هتل‌یار فیلتر نشود و شهر تکراری در فهرست بیفتد.
    */
   servedByEghamat24(cityName: string): boolean {
+    // هتل‌یار غیرفعال یعنی همهٔ شهرها به اقامت۲۴ سپرده شده‌اند
+    if (!hotelyarEnabled()) return true;
     const normalized = normalizeCityName(cityName);
     return this.eghamat24Cities.some(
       (owned) => normalized.includes(owned) || owned.includes(normalized),

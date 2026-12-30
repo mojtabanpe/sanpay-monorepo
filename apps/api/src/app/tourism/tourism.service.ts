@@ -22,9 +22,11 @@ import {
   UpgIntentCreated,
   allowedHotelRate,
   applyHotelFilters,
+  effectiveHotelMinRate,
   hotelMaxCapacity,
   hotelPriceBounds,
   hotelTypeOptions,
+  MIN_HOTEL_STARS,
 } from '@sanpay/models';
 import { checkParty, hotelPassengers } from './hotel-party';
 import { HotelHoldRejected } from '../upg/hotel-hold-rejected';
@@ -132,7 +134,9 @@ export class TourismService {
           nights: dto.nights,
           hotelId: null,
           cityId,
-          rate: 0,
+          // فیلتر ستارهٔ ۳ به بالا سمت سرور: هم به تأمین‌کننده می‌رود هم
+          // روی نتیجه اعمال می‌شود تا شمارندهٔ «X اقامتگاه پیدا شد» دقیق باشد
+          rate: MIN_HOTEL_STARS,
           capacity: dto.capacity,
           childAges: dto.childAges ?? [],
         }),
@@ -208,7 +212,8 @@ export class TourismService {
       nights: dto.nights,
       hotelId: dto.hotelId ?? null,
       cityId: dto.cityId ?? null,
-      rate: dto.rate,
+      // حداقل ۳ ستاره — فیلتر سمت سرور، مستقل از مقدار کلاینت
+      rate: effectiveHotelMinRate(dto.rate),
       capacity: dto.capacity,
       childAges: dto.childAges ?? [],
     };

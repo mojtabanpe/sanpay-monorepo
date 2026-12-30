@@ -26,6 +26,11 @@ import {
 import { sanitizeEmployeeStatusNote } from '../src/app/tourism/providers/provider-id';
 import { TourismService } from '../src/app/tourism/tourism.service';
 
+// این فایل مسیر legacyِ هتل‌یار (کنسل/سینک) را تست می‌کند؛ آن مسیر فقط با
+// فلگ برگشت‌پذیری فعال است، پس پیش‌فرض تست‌ها HOTELYAR_ENABLED=true است.
+// comportamento پیش‌فرض غیرفعال در hotelyar-disabled.test.ts پوشش داده شده.
+process.env.HOTELYAR_ENABLED = 'true';
+
 // ─── گزارش‌های نمونه ─────────────────────────────────────────────────────────
 
 function cancelReport(
