@@ -330,9 +330,7 @@ function harness(
     if ('cancelRequestedAt' in where && row['cancelRequestedAt'] != null)
       return false;
     const phase = where['cancelPhase'] as
-      | string
-      | { in?: string[] }
-      | undefined;
+      string | { in?: string[] } | undefined;
     if (typeof phase === 'string' && row['cancelPhase'] !== phase) return false;
     if (
       phase &&
@@ -341,7 +339,10 @@ function harness(
       !phase.in.includes(row['cancelPhase'] as string)
     )
       return false;
-    if (where['cancelFee'] !== undefined && row['cancelFee'] !== where['cancelFee'])
+    if (
+      where['cancelFee'] !== undefined &&
+      row['cancelFee'] !== where['cancelFee']
+    )
       return false;
     return true;
   };
@@ -841,14 +842,21 @@ test('provider write failures are ambiguous (BadGateway), never a rejection, unl
     );
     // 3) app-level error body with 200 and no reserve.status -> ambiguous
     globalThis.fetch = (async () =>
-      respond(200, { code: 500, message: 'inventory', errors: [{ name: 'inventory' }] })) as typeof fetch;
+      respond(200, {
+        code: 500,
+        message: 'inventory',
+        errors: [{ name: 'inventory' }],
+      })) as typeof fetch;
     await assert.rejects(
       () => provider.book('ABC', 'quote'),
       (err: unknown) => err instanceof BadGatewayException,
     );
     // 4) 422 validation -> definitive rejection
     globalThis.fetch = (async () =>
-      respond(422, { code: 422, message: 'invalid passenger' })) as typeof fetch;
+      respond(422, {
+        code: 422,
+        message: 'invalid passenger',
+      })) as typeof fetch;
     await assert.rejects(
       () => provider.book('ABC', 'quote'),
       (err: unknown) => err instanceof FlightProviderRejectedException,
@@ -959,7 +967,10 @@ test('cancel request inside 15 minutes is rejected with 409 and never reaches th
   const previousMode = process.env.FLIGHT_MODE;
   process.env.FLIGHT_MODE = 'live';
   try {
-    const { service, counts, receipt } = harness({ existing: true, createdAtAgoMs: 5 * 60_000 });
+    const { service, counts, receipt } = harness({
+      existing: true,
+      createdAtAgoMs: 5 * 60_000,
+    });
     await assert.rejects(
       () => service.requestCancellation('employee', 'booking', 'note'),
       (err: unknown) =>
@@ -1001,12 +1012,19 @@ test('cancel request after 15 minutes calls the provider once, quotes the penalt
     assert.ok(createdAt);
     // wrong penalty or stale token is a 409
     await assert.rejects(
-      () => service.decideCancellation('employee', 'booking', true, 999, createdAt),
+      () =>
+        service.decideCancellation('employee', 'booking', true, 999, createdAt),
       (err: unknown) => err instanceof ConflictException,
     );
     assert.equal(counts.acceptCancel, 0);
     // accept with the quoted penalty -> provider accept -> canceled + refund of amount-fee
-    const decided = await service.decideCancellation('employee', 'booking', true, 300, createdAt);
+    const decided = await service.decideCancellation(
+      'employee',
+      'booking',
+      true,
+      300,
+      createdAt,
+    );
     assert.deepEqual(decided, { submitted: true });
     assert.equal(counts.acceptCancel, 1);
     const done = await receipt();
@@ -1017,7 +1035,8 @@ test('cancel request after 15 minutes calls the provider once, quotes the penalt
     assert.equal(refunded(), 700n);
     // repeated decision is a conflict, no second provider call, no second refund
     await assert.rejects(
-      () => service.decideCancellation('employee', 'booking', true, 300, createdAt),
+      () =>
+        service.decideCancellation('employee', 'booking', true, 300, createdAt),
       (err: unknown) => err instanceof ConflictException,
     );
     assert.equal(counts.acceptCancel, 1);
@@ -1044,7 +1063,13 @@ test('declining the penalty returns the booking to CONFIRMED without refund', as
     await service.requestCancellation('employee', 'booking', '');
     const quoted = await receipt();
     const createdAt = quoted.cancelRequest?.createdAt as string;
-    await service.decideCancellation('employee', 'booking', false, 300, createdAt);
+    await service.decideCancellation(
+      'employee',
+      'booking',
+      false,
+      300,
+      createdAt,
+    );
     assert.equal(counts.rejectCancel, 1);
     const back = await receipt();
     assert.equal(back.status, 'CONFIRMED');

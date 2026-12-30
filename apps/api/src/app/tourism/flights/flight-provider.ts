@@ -327,7 +327,8 @@ export class FlightProvider {
         return record(value);
       }
       if (body) {
-        if (response.status === 422) throw new FlightProviderRejectedException();
+        if (response.status === 422)
+          throw new FlightProviderRejectedException();
         throw new BadGatewayException(
           'ارتباط با سرویس پرواز ناموفق بود؛ وضعیت رزرو را پیگیری کنید',
         );

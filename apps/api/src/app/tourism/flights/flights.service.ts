@@ -744,8 +744,7 @@ export class FlightsService {
     const ref = result.confirmationCode || row.confirmationCode || id;
     const fee = result.cancelFee ?? null;
     if (result.status === 'canceling' && fee !== null) {
-      if (row.cancelPhase === 'QUOTE' && row.cancelFee === BigInt(fee))
-        return;
+      if (row.cancelPhase === 'QUOTE' && row.cancelFee === BigInt(fee)) return;
       const changed = await this.prisma.flightBooking.updateMany({
         where: {
           id,
@@ -798,7 +797,11 @@ export class FlightsService {
     ) {
       const back = await this.prisma.flightBooking.updateMany({
         where: { id, status: 'CANCEL_REQUESTED' },
-        data: { status: 'CONFIRMED', cancelPhase: null, cancelDecidedAt: new Date() },
+        data: {
+          status: 'CONFIRMED',
+          cancelPhase: null,
+          cancelDecidedAt: new Date(),
+        },
       });
       if (back.count)
         notifyEmployeeSms(

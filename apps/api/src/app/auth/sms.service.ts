@@ -503,7 +503,8 @@ export class SmsService {
       // Console mode still logs the exact template and every parameter length
       // so staging/QA can verify the 25-char Verify limit without sending.
       for (const parameter of parameters) {
-        if (parameter.value.length > VERIFY_LIMIT) this.logParameter(templateId, parameter);
+        if (parameter.value.length > VERIFY_LIMIT)
+          this.logParameter(templateId, parameter);
         else
           this.logger.log(
             `SMS console: template=${templateId} parameter=${/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(parameter.name) ? parameter.name : 'UNKNOWN'} length=${parameter.value.length}`,

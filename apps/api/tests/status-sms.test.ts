@@ -765,10 +765,7 @@ test('verify shortens only long labels, preserving Persian clusters and protecte
   await sms.sendOtp(phone, '654321');
   assert.equal(calls.length, 6);
   assert.equal(logs.length, 3);
-  assert.match(
-    logs[2],
-    /^SMS console: template=\d+ parameter=CODE length=6$/,
-  );
+  assert.match(logs[2], /^SMS console: template=\d+ parameter=CODE length=6$/);
 });
 
 import { templates, verifyPayload } from '../src/app/auth/tourism-sms';
@@ -834,7 +831,11 @@ test('console mode logs every tourism send with template id and param length wit
     process.env = { ...env, SMS_MODE: 'console' };
     delete process.env.SMSIR_API_KEY;
     const service = new SmsService();
-    const logger = (service as unknown as { logger: { log: (m: string) => void; warn: (m: string) => void } }).logger;
+    const logger = (
+      service as unknown as {
+        logger: { log: (m: string) => void; warn: (m: string) => void };
+      }
+    ).logger;
     logger.log = (m: string) => logs.push(m);
     logger.warn = (m: string) => warns.push(m);
     const fetchCalled = { value: false };
@@ -844,7 +845,9 @@ test('console mode logs every tourism send with template id and param length wit
       return Response.json({ status: 1 });
     }) as typeof fetch;
     try {
-      for (const event of Object.keys(templates) as (keyof typeof templates)[]) {
+      for (const event of Object.keys(
+        templates,
+      ) as (keyof typeof templates)[]) {
         delete process.env['SMSIR_' + event + '_TEMPLATE_ID'];
         service.notifyTourism('09120000000', {
           event,
@@ -853,13 +856,24 @@ test('console mode logs every tourism send with template id and param length wit
         });
       }
       await flushMicrotasks();
-      assert.equal(fetchCalled.value, false, 'console mode must not call sms.ir');
+      assert.equal(
+        fetchCalled.value,
+        false,
+        'console mode must not call sms.ir',
+      );
       // 7 templates log only REF, 6 templates log REF + FEE/AMOUNT
-      assert.equal(logs.length, 7 * 1 + 6 * 2, 'REF (+amount) param logged per template');
+      assert.equal(
+        logs.length,
+        7 * 1 + 6 * 2,
+        'REF (+amount) param logged per template',
+      );
       for (const line of logs) {
         const m = /template=(\d+) parameter=(\w+) length=(\d+)/.exec(line);
         assert.ok(m, `log line has template/parameter/length: ${line}`);
-        assert.ok(Number(m[3]) <= 25, `param ${m[2]} length ${m[3]} exceeds 25`);
+        assert.ok(
+          Number(m[3]) <= 25,
+          `param ${m[2]} length ${m[3]} exceeds 25`,
+        );
       }
       assert.equal(warns.length, 0, 'no over-length parameter warnings');
       // template ids in the log match the resolved templates for the events
@@ -901,14 +915,27 @@ test('verifyPayload keeps large rial amounts inside the 25-char limit (plain dig
     assert.ok(amountParam.value.length <= 25);
     // every template with an amount param stays within the limit for any safe integer
     for (const event of Object.keys(templates) as (keyof typeof templates)[]) {
-      const p = verifyPayload({ event, ref: 'R'.repeat(40), amount: Number.MAX_SAFE_INTEGER });
+      const p = verifyPayload({
+        event,
+        ref: 'R'.repeat(40),
+        amount: Number.MAX_SAFE_INTEGER,
+      });
       assert.ok(p, `${event} payload`);
       for (const param of p.parameters)
-        assert.ok(param.value.length <= 25, `${event} ${param.name} too long: ${param.value.length}`);
+        assert.ok(
+          param.value.length <= 25,
+          `${event} ${param.name} too long: ${param.value.length}`,
+        );
     }
     // invalid refs and negative amounts are still rejected (no SMS at all)
-    assert.equal(verifyPayload({ event: 'FLIGHT_CANCELED', ref: '***', amount: 1 }), null);
-    assert.equal(verifyPayload({ event: 'FLIGHT_CANCELED', ref: 'ABC', amount: -5 }), null);
+    assert.equal(
+      verifyPayload({ event: 'FLIGHT_CANCELED', ref: '***', amount: 1 }),
+      null,
+    );
+    assert.equal(
+      verifyPayload({ event: 'FLIGHT_CANCELED', ref: 'ABC', amount: -5 }),
+      null,
+    );
   } finally {
     process.env = env;
   }

@@ -89,11 +89,7 @@ export const FLIGHT_CANCEL_DELAY_MESSAGE =
   'امکان کنسل کردن رزرو ۱۵ دقیقه پس از ثبت فعال می‌شود.';
 /** فاز داخلی درخواست کنسلی — فقط برای هماهنگی داخلی، به کارمند نشان داده نمی‌شود */
 export type FlightCancelPhase =
-  | 'SENT'
-  | 'QUOTE'
-  | 'ACCEPT'
-  | 'DECLINE'
-  | 'SUPPORT';
+  'SENT' | 'QUOTE' | 'ACCEPT' | 'DECLINE' | 'SUPPORT';
 export type FlightCancelRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 /** آخرین درخواست کنسلی یک رزرو پرواز، روی کارت رزرو کارمند */
 export interface FlightCancelRequestInfo {

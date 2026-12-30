@@ -71,9 +71,7 @@ export class FlightBookingsPage {
 
   /** Same rule as hotels: cancel unlocks 15 minutes after booking. */
   protected waitingForCancel(booking: FlightBookingReceipt): boolean {
-    return (
-      this.now() < Date.parse(booking.createdAt) + FLIGHT_CANCEL_DELAY_MS
-    );
+    return this.now() < Date.parse(booking.createdAt) + FLIGHT_CANCEL_DELAY_MS;
   }
 
   protected async load(showLoading = true): Promise<void> {
