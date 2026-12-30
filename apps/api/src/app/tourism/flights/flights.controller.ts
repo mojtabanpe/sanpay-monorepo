@@ -46,6 +46,26 @@ export class FlightsController {
   ) {
     return this.flights.requestCancellation(employeeId(req), id, note ?? '');
   }
+  /**
+   * تصمیم کارمند دربارهٔ جریمهٔ کنسلی (پذیرش/انصراف) — مثل هتل:
+   * فقط در فاز QUOTE با همان مبلغ و همان درخواستِ ثبت‌شده.
+   */
+  @Post('bookings/:id/cancel-decision')
+  cancelDecision(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body('accept') accept: unknown,
+    @Body('penalty') penalty: unknown,
+    @Body('createdAt') createdAt: unknown,
+  ) {
+    return this.flights.decideCancellation(
+      employeeId(req),
+      id,
+      accept,
+      penalty,
+      createdAt,
+    );
+  }
   @Get('bookings') bookings(@Req() req: Request) {
     return this.flights.myBookings(employeeId(req));
   }

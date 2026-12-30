@@ -1,4 +1,9 @@
 import { TravelersService } from '../src/app/tourism/travelers.service';
+import {
+  BadGatewayException,
+  ConflictException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -255,6 +260,14 @@ function harness(
     rejectCreate?: boolean;
     status?: string;
     lockedAmount?: number;
+    /** backdate createdAt (cancel delay tests) */
+    createdAtAgoMs?: number;
+    inquiryStatus?: string;
+    inquiryFee?: number;
+    cancelStatus?: string;
+    cancelFee?: number;
+    cancelError?: boolean;
+    decideStatus?: string;
   } = {},
 ) {
   let row: Record<string, unknown> | null = options.existing
@@ -266,10 +279,24 @@ function harness(
         amount: 1000n,
         refunded: false,
         confirmationCode: 'ABC',
-        createdAt: new Date(),
+        cancelRequestedAt: null,
+        cancelNote: null,
+        cancelPhase: null,
+        cancelFee: null,
+        cancelDecidedAt: null,
+        tickets: [],
+        createdAt: new Date(Date.now() - (options.createdAtAgoMs ?? 0)),
       }
     : null;
-  const counts = { intent: 0, create: 0, book: 0, refunds: 0 };
+  const counts = {
+    intent: 0,
+    create: 0,
+    book: 0,
+    refunds: 0,
+    cancel: 0,
+    acceptCancel: 0,
+    rejectCancel: 0,
+  };
   let refunded = 0n;
   const quote = {
     id: input.quoteId,
@@ -282,6 +309,12 @@ function harness(
   /** شرط‌های where که سرویس برای ادعای یک‌باره روی آن‌ها حساب می‌کند */
   const matches = (where: Record<string, unknown>) => {
     if (!row) return false;
+    if (where['id'] !== undefined && row['id'] !== where['id']) return false;
+    if (
+      where['employeeId'] !== undefined &&
+      row['employeeId'] !== where['employeeId']
+    )
+      return false;
     const status = where['status'] as string | { in?: string[] } | undefined;
     if (typeof status === 'string' && row['status'] !== status) return false;
     if (
@@ -294,6 +327,23 @@ function harness(
     if (where['refunded'] === false && row['refunded']) return false;
     if (where['amount'] !== undefined && row['amount'] !== where['amount'])
       return false;
+    if ('cancelRequestedAt' in where && row['cancelRequestedAt'] != null)
+      return false;
+    const phase = where['cancelPhase'] as
+      string | { in?: string[] } | undefined;
+    if (typeof phase === 'string' && row['cancelPhase'] !== phase) return false;
+    if (
+      phase &&
+      typeof phase === 'object' &&
+      phase.in &&
+      !phase.in.includes(row['cancelPhase'] as string)
+    )
+      return false;
+    if (
+      where['cancelFee'] !== undefined &&
+      row['cancelFee'] !== where['cancelFee']
+    )
+      return false;
     return true;
   };
   const db = {
@@ -301,11 +351,15 @@ function harness(
     flightBooking: {
       findUnique: async () => row,
       findUniqueOrThrow: async () => ({ ...row, quote }),
-      findMany: async () => (row ? [row] : []),
-      findFirst: async ({ where }: { where: { employeeId: string } }) =>
-        row?.['employeeId'] === where.employeeId
-          ? { ...row, quote, allocation: null }
-          : null,
+      findMany: async () =>
+        row &&
+        ['PROCESSING', 'REVIEW', 'CANCEL_REQUESTED'].includes(
+          row['status'] as string,
+        )
+          ? [row]
+          : [],
+      findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+        matches(where) ? { ...row, quote, allocation: null } : null,
       create: async ({ data }: { data: Record<string, unknown> }) => {
         row = {
           id: 'booking',
@@ -376,10 +430,44 @@ function harness(
     },
     inquiry: async () => ({
       confirmationCode: 'ABC',
-      status: 'approved',
+      status: options.inquiryStatus ?? 'approved',
       totalAmount: options.lockedAmount ?? 1000,
+      ...(options.inquiryFee !== undefined
+        ? { cancelFee: options.inquiryFee }
+        : {}),
       tickets: [],
     }),
+    cancel: async () => {
+      counts.cancel++;
+      if (options.cancelError) throw new Error('timeout');
+      return {
+        confirmationCode: 'ABC',
+        status: options.cancelStatus ?? 'canceling',
+        ...(options.cancelFee !== undefined
+          ? { cancelFee: options.cancelFee }
+          : {}),
+        tickets: [],
+      };
+    },
+    acceptCancel: async () => {
+      counts.acceptCancel++;
+      return {
+        confirmationCode: 'ABC',
+        status: options.decideStatus ?? 'canceled',
+        ...(options.cancelFee !== undefined
+          ? { cancelFee: options.cancelFee }
+          : {}),
+        tickets: [],
+      };
+    },
+    rejectCancel: async () => {
+      counts.rejectCancel++;
+      return {
+        confirmationCode: 'ABC',
+        status: options.decideStatus ?? 'booked',
+        tickets: [],
+      };
+    },
   };
   const service = new FlightsService(
     db as unknown as PrismaService,
@@ -402,7 +490,15 @@ test('duplicate quote returns the existing payment intent without charging or ca
   assert.deepEqual(await h.service.book('employee', input), {
     intentId: 'intent',
   });
-  assert.deepEqual(h.counts, { intent: 0, create: 0, book: 0, refunds: 0 });
+  assert.deepEqual(h.counts, {
+    intent: 0,
+    create: 0,
+    book: 0,
+    refunds: 0,
+    cancel: 0,
+    acceptCancel: 0,
+    rejectCancel: 0,
+  });
 });
 test('cannot access another employee reservation by guessing a quote', async () => {
   const h = harness({ existing: true, foreignOwner: true });
@@ -415,7 +511,15 @@ test('booking only opens a UPG intent; nothing reaches the provider before payme
     intentId: 'intent',
   });
   assert.equal((await h.receipt()).status, 'AWAITING_PAYMENT');
-  assert.deepEqual(h.counts, { intent: 1, create: 0, book: 0, refunds: 0 });
+  assert.deepEqual(h.counts, {
+    intent: 1,
+    create: 0,
+    book: 0,
+    refunds: 0,
+    cancel: 0,
+    acceptCancel: 0,
+    rejectCancel: 0,
+  });
 });
 test('successful fulfillment runs create then book once', async () => {
   const h = harness();
@@ -424,7 +528,15 @@ test('successful fulfillment runs create then book once', async () => {
   assert.equal((await h.receipt()).status, 'CONFIRMED');
   // UPG ممکن است دوباره صدا بزند (مثلاً callback تکراری) — نباید دوباره صادر شود
   await h.fulfill();
-  assert.deepEqual(h.counts, { intent: 1, create: 1, book: 1, refunds: 0 });
+  assert.deepEqual(h.counts, {
+    intent: 1,
+    create: 1,
+    book: 1,
+    refunds: 0,
+    cancel: 0,
+    acceptCancel: 0,
+    rejectCancel: 0,
+  });
 });
 test('ambiguous provider outcomes retain a durable review record without retrying writes', async () => {
   for (const timeoutAt of ['create', 'book'] as const) {
@@ -693,5 +805,330 @@ test('catalog failure preserves search results for the existing display fallback
   } finally {
     if (previousCurrency === undefined) delete process.env.FLIGHT_CURRENCY;
     else process.env.FLIGHT_CURRENCY = previousCurrency;
+  }
+});
+
+test('provider write failures are ambiguous (BadGateway), never a rejection, unless 422 or an explicit reserve status', async () => {
+  const originalFetch = globalThis.fetch;
+  const previousMode = process.env.FLIGHT_MODE;
+  const previousCurrency = process.env.FLIGHT_CURRENCY;
+  const previousUrl = process.env.FLIGHT_URL;
+  const previousToken = process.env.GRS_CLIENT_TOKEN;
+  process.env.FLIGHT_MODE = 'live';
+  process.env.FLIGHT_CURRENCY = 'IRR';
+  process.env.FLIGHT_URL = 'https://example.invalid/flight';
+  process.env.GRS_CLIENT_TOKEN = 'token';
+  const respond = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status });
+  try {
+    // 1) 429 after the supplier may already have committed -> ambiguous, NOT rejected
+    globalThis.fetch = (async () =>
+      respond(429, { code: 429, message: 'rate limited' })) as typeof fetch;
+    let provider = new FlightProvider();
+    await assert.rejects(
+      () => provider.book('ABC', 'quote'),
+      (err: unknown) => {
+        assert.ok(err instanceof BadGatewayException);
+        assert.ok(!(err instanceof FlightProviderRejectedException));
+        return true;
+      },
+    );
+    // 2) 409 duplicate -> ambiguous as well
+    globalThis.fetch = (async () =>
+      respond(409, { code: 409, message: 'duplicate' })) as typeof fetch;
+    await assert.rejects(
+      () => provider.book('ABC', 'quote'),
+      (err: unknown) => err instanceof BadGatewayException,
+    );
+    // 3) app-level error body with 200 and no reserve.status -> ambiguous
+    globalThis.fetch = (async () =>
+      respond(200, {
+        code: 500,
+        message: 'inventory',
+        errors: [{ name: 'inventory' }],
+      })) as typeof fetch;
+    await assert.rejects(
+      () => provider.book('ABC', 'quote'),
+      (err: unknown) => err instanceof BadGatewayException,
+    );
+    // 4) 422 validation -> definitive rejection
+    globalThis.fetch = (async () =>
+      respond(422, {
+        code: 422,
+        message: 'invalid passenger',
+      })) as typeof fetch;
+    await assert.rejects(
+      () => provider.book('ABC', 'quote'),
+      (err: unknown) => err instanceof FlightProviderRejectedException,
+    );
+    // 5) explicit reserve.status in the body is authoritative -> returned, not thrown
+    globalThis.fetch = (async () =>
+      respond(200, {
+        code: 200,
+        value: { reserve: { confirmation_code: 'ABC', status: 'rejected' } },
+      })) as typeof fetch;
+    provider = new FlightProvider();
+    const result = await provider.book('ABC', 'quote');
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.confirmationCode, 'ABC');
+    // 6) transport timeout (no body at all) -> ambiguous BadGateway on writes AND reads;
+    //    a GET that answers HTTP 500 with a body is a clean read failure -> ServiceUnavailable
+    globalThis.fetch = (async () => {
+      throw new Error('terminated');
+    }) as typeof fetch;
+    await assert.rejects(
+      () => provider.book('ABC', 'quote'),
+      (err: unknown) => err instanceof BadGatewayException,
+    );
+    globalThis.fetch = (async () =>
+      respond(404, { code: 404, message: 'not found' })) as typeof fetch;
+    await assert.rejects(
+      () => provider.airlines(),
+      (err: unknown) => err instanceof ServiceUnavailableException,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+    if (previousCurrency === undefined) delete process.env.FLIGHT_CURRENCY;
+    else process.env.FLIGHT_CURRENCY = previousCurrency;
+    if (previousUrl === undefined) delete process.env.FLIGHT_URL;
+    else process.env.FLIGHT_URL = previousUrl;
+    if (previousToken === undefined) delete process.env.GRS_CLIENT_TOKEN;
+    else process.env.GRS_CLIENT_TOKEN = previousToken;
+  }
+});
+
+test('reversed order stays consistent: rejected first, a late booked inquiry never resurrects or double-refunds', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  process.env.FLIGHT_MODE = 'live';
+  try {
+    const opts = {
+      timeoutAt: 'book' as const,
+      inquiryStatus: 'rejected',
+    };
+    const { service, counts, refunded, receipt, fulfill } = harness(opts);
+    await service.book('employee', input);
+    // original book timed out -> REVIEW, no refund, no exception
+    await fulfill();
+    let r = await receipt();
+    assert.equal(r.status, 'REVIEW');
+    assert.equal(r.refunded, false);
+    // provider inquiry now says rejected -> REJECTED + exactly one refund
+    await service.reconcile();
+    r = await receipt();
+    assert.equal(r.status, 'REJECTED');
+    assert.equal(r.refunded, true);
+    assert.equal(refunded(), 1000n);
+    // reversed order: a late webhook/inquiry claims booked — must not flip the row or refund again
+    opts.inquiryStatus = 'booked';
+    await service.reconcile();
+    r = await receipt();
+    assert.equal(r.status, 'REJECTED');
+    assert.equal(r.refunded, true);
+    assert.equal(refunded(), 1000n);
+    assert.equal(counts.refunds, 1);
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+  }
+});
+
+test('booked inquiry after a book timeout confirms once; a late rejection then cannot refund', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  process.env.FLIGHT_MODE = 'live';
+  try {
+    const opts = {
+      timeoutAt: 'book' as const,
+      inquiryStatus: 'booked',
+    };
+    const { service, refunded, receipt, fulfill } = harness(opts);
+    await service.book('employee', input);
+    await fulfill();
+    await service.reconcile();
+    let r = await receipt();
+    assert.equal(r.status, 'CONFIRMED');
+    assert.equal(r.refunded, false);
+    assert.equal(refunded(), 0n);
+    // late rejection arrives after confirmation: status guard keeps CONFIRMED, no refund
+    opts.inquiryStatus = 'rejected';
+    await service.reconcile();
+    r = await receipt();
+    assert.equal(r.status, 'CONFIRMED');
+    assert.equal(r.refunded, false);
+    assert.equal(refunded(), 0n);
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+  }
+});
+
+test('cancel request inside 15 minutes is rejected with 409 and never reaches the provider', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  process.env.FLIGHT_MODE = 'live';
+  try {
+    const { service, counts, receipt } = harness({
+      existing: true,
+      createdAtAgoMs: 5 * 60_000,
+    });
+    await assert.rejects(
+      () => service.requestCancellation('employee', 'booking', 'note'),
+      (err: unknown) =>
+        err instanceof ConflictException &&
+        /۱۵ دقیقه/.test((err as Error).message),
+    );
+    assert.equal(counts.cancel, 0);
+    const r = await receipt();
+    assert.equal(r.status, 'CONFIRMED');
+    assert.equal(r.cancelRequest, null);
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+  }
+});
+
+test('cancel request after 15 minutes calls the provider once, quotes the penalty and decides atomically', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  process.env.FLIGHT_MODE = 'live';
+  try {
+    const { service, counts, receipt, refunded } = harness({
+      existing: true,
+      createdAtAgoMs: 20 * 60_000,
+      cancelStatus: 'canceling',
+      cancelFee: 300,
+      decideStatus: 'canceled',
+      inquiryStatus: 'canceling',
+      inquiryFee: 300,
+    });
+    const res = await service.requestCancellation('employee', 'booking', '  ');
+    assert.deepEqual(res, { requested: true });
+    assert.equal(counts.cancel, 1);
+    const quoted = await receipt();
+    assert.equal(quoted.status, 'CANCEL_REQUESTED');
+    assert.equal(quoted.cancelRequest?.status, 'PENDING');
+    assert.equal(quoted.cancelRequest?.autoUpdate, true);
+    assert.equal(quoted.cancelRequest?.penalty, 300);
+    const createdAt = quoted.cancelRequest?.createdAt;
+    assert.ok(createdAt);
+    // wrong penalty or stale token is a 409
+    await assert.rejects(
+      () =>
+        service.decideCancellation('employee', 'booking', true, 999, createdAt),
+      (err: unknown) => err instanceof ConflictException,
+    );
+    assert.equal(counts.acceptCancel, 0);
+    // accept with the quoted penalty -> provider accept -> canceled + refund of amount-fee
+    const decided = await service.decideCancellation(
+      'employee',
+      'booking',
+      true,
+      300,
+      createdAt,
+    );
+    assert.deepEqual(decided, { submitted: true });
+    assert.equal(counts.acceptCancel, 1);
+    const done = await receipt();
+    assert.equal(done.status, 'CANCELED');
+    assert.equal(done.refunded, true);
+    assert.equal(done.cancelRequest?.status, 'APPROVED');
+    assert.equal(done.cancelRequest?.penalty, 300);
+    assert.equal(refunded(), 700n);
+    // repeated decision is a conflict, no second provider call, no second refund
+    await assert.rejects(
+      () =>
+        service.decideCancellation('employee', 'booking', true, 300, createdAt),
+      (err: unknown) => err instanceof ConflictException,
+    );
+    assert.equal(counts.acceptCancel, 1);
+    assert.equal(refunded(), 700n);
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+  }
+});
+
+test('declining the penalty returns the booking to CONFIRMED without refund', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  process.env.FLIGHT_MODE = 'live';
+  try {
+    const { service, counts, receipt, refunded } = harness({
+      existing: true,
+      createdAtAgoMs: 20 * 60_000,
+      cancelStatus: 'canceling',
+      cancelFee: 300,
+      decideStatus: 'booked',
+      inquiryStatus: 'canceling',
+      inquiryFee: 300,
+    });
+    await service.requestCancellation('employee', 'booking', '');
+    const quoted = await receipt();
+    const createdAt = quoted.cancelRequest?.createdAt as string;
+    await service.decideCancellation(
+      'employee',
+      'booking',
+      false,
+      300,
+      createdAt,
+    );
+    assert.equal(counts.rejectCancel, 1);
+    const back = await receipt();
+    assert.equal(back.status, 'CONFIRMED');
+    assert.equal(back.refunded, false);
+    assert.equal(back.cancelRequest?.status, 'REJECTED');
+    assert.equal(refunded(), 0n);
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+  }
+});
+
+test('reconciliation quotes a pending flight cancel from inquiry (canceling + fee)', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  process.env.FLIGHT_MODE = 'live';
+  try {
+    const opts = {
+      existing: true as const,
+      createdAtAgoMs: 20 * 60_000,
+      cancelError: true,
+      inquiryStatus: 'canceling',
+      inquiryFee: 250,
+    };
+    const { service, counts, receipt } = harness(opts);
+    await service.requestCancellation('employee', 'booking', '');
+    assert.equal(counts.cancel, 1);
+    let r = await receipt();
+    assert.equal(r.status, 'CANCEL_REQUESTED');
+    assert.equal(r.cancelRequest?.penalty, undefined);
+    // cancel POST timed out (ambiguous) — the 30s reconcile picks up the quote via inquiry
+    await service.reconcile();
+    r = await receipt();
+    assert.equal(r.status, 'CANCEL_REQUESTED');
+    assert.equal(r.cancelRequest?.status, 'PENDING');
+    assert.equal(r.cancelRequest?.penalty, 250);
+    assert.equal(counts.cancel, 1, 'reconcile must not replay the cancel POST');
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
+  }
+});
+
+test('non-live cancel stays manual (SUPPORT phase) and never calls the provider', async () => {
+  const previousMode = process.env.FLIGHT_MODE;
+  delete process.env.FLIGHT_MODE;
+  try {
+    const { service, counts, receipt } = harness({
+      existing: true,
+      createdAtAgoMs: 20 * 60_000,
+    });
+    await service.requestCancellation('employee', 'booking', 'note');
+    assert.equal(counts.cancel, 0);
+    const r = await receipt();
+    assert.equal(r.status, 'CANCEL_REQUESTED');
+    assert.equal(r.cancelRequest?.autoUpdate, undefined);
+    assert.equal(r.cancelRequest?.status, 'PENDING');
+    assert.equal(r.cancelNote, 'note');
+  } finally {
+    if (previousMode === undefined) delete process.env.FLIGHT_MODE;
+    else process.env.FLIGHT_MODE = previousMode;
   }
 });

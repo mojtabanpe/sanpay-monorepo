@@ -523,6 +523,12 @@ test('FlightsService sends SMS on ticket issued and on rejection refund', async 
     refunded: false,
     amount: 20_000_000n,
     confirmationCode: 'PNR-999',
+    cancelRequestedAt: null,
+    cancelNote: null,
+    cancelPhase: null,
+    cancelFee: null,
+    cancelDecidedAt: null,
+    createdAt: new Date(Date.now() - 20 * 60_000),
     allocationId: 'alloc1',
     transactionId: 'tx1',
     intentId: null,
@@ -532,6 +538,7 @@ test('FlightsService sends SMS on ticket issued and on rejection refund', async 
     flightBooking: {
       findUnique: async () => ({ ...booking }),
       findUniqueOrThrow: async () => ({ ...booking }),
+      findFirst: async () => ({ ...booking }),
       updateMany: async ({ where, data }: any) => {
         const allowed = Array.isArray(where.status?.in)
           ? where.status.in.includes(booking.status)
@@ -757,7 +764,8 @@ test('verify shortens only long labels, preserving Persian clusters and protecte
   process.env.SMS_MODE = 'console';
   await sms.sendOtp(phone, '654321');
   assert.equal(calls.length, 6);
-  assert.equal(logs.length, 2);
+  assert.equal(logs.length, 3);
+  assert.match(logs[2], /^SMS console: template=\d+ parameter=CODE length=6$/);
 });
 
 import { templates, verifyPayload } from '../src/app/auth/tourism-sms';
@@ -811,6 +819,124 @@ test('tourism notices use only Verify with short reference and exact rials', asy
     assert.equal(calls.length, 13);
   } finally {
     globalThis.fetch = original;
+    process.env = env;
+  }
+});
+
+test('console mode logs every tourism send with template id and param length within the 25-char Verify limit', async () => {
+  const env = process.env;
+  const logs: string[] = [];
+  const warns: string[] = [];
+  try {
+    process.env = { ...env, SMS_MODE: 'console' };
+    delete process.env.SMSIR_API_KEY;
+    const service = new SmsService();
+    const logger = (
+      service as unknown as {
+        logger: { log: (m: string) => void; warn: (m: string) => void };
+      }
+    ).logger;
+    logger.log = (m: string) => logs.push(m);
+    logger.warn = (m: string) => warns.push(m);
+    const fetchCalled = { value: false };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fetchCalled.value = true;
+      return Response.json({ status: 1 });
+    }) as typeof fetch;
+    try {
+      for (const event of Object.keys(
+        templates,
+      ) as (keyof typeof templates)[]) {
+        delete process.env['SMSIR_' + event + '_TEMPLATE_ID'];
+        service.notifyTourism('09120000000', {
+          event,
+          ref: 'booking-' + 'X'.repeat(30),
+          amount: 100000000000000000n,
+        });
+      }
+      await flushMicrotasks();
+      assert.equal(
+        fetchCalled.value,
+        false,
+        'console mode must not call sms.ir',
+      );
+      // 7 templates log only REF, 6 templates log REF + FEE/AMOUNT
+      assert.equal(
+        logs.length,
+        7 * 1 + 6 * 2,
+        'REF (+amount) param logged per template',
+      );
+      for (const line of logs) {
+        const m = /template=(\d+) parameter=(\w+) length=(\d+)/.exec(line);
+        assert.ok(m, `log line has template/parameter/length: ${line}`);
+        assert.ok(
+          Number(m[3]) <= 25,
+          `param ${m[2]} length ${m[3]} exceeds 25`,
+        );
+      }
+      assert.equal(warns.length, 0, 'no over-length parameter warnings');
+      // template ids in the log match the resolved templates for the events
+      const feeTemplates = logs
+        .filter((l) => l.includes('parameter=FEE'))
+        .map((l) => Number(/template=(\d+)/.exec(l)?.[1]));
+      assert.deepEqual(feeTemplates.sort(), [357669, 970206]);
+      const amountTemplates = logs
+        .filter((l) => l.includes('parameter=AMOUNT'))
+        .map((l) => Number(/template=(\d+)/.exec(l)?.[1]));
+      assert.deepEqual(
+        amountTemplates.sort(),
+        [427929, 431718, 538731, 642016],
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  } finally {
+    process.env = env;
+  }
+});
+
+test('verifyPayload keeps large rial amounts inside the 25-char limit (plain digits, no separators)', () => {
+  const env = process.env;
+  try {
+    process.env = { ...env };
+    delete process.env.SMSIR_FLIGHT_CANCELED_TEMPLATE_ID;
+    const big = 100000000000000000n; // with separators this would exceed 25 chars
+    const payload = verifyPayload({
+      event: 'FLIGHT_CANCELED',
+      ref: 'PNR-u0St0-443544753',
+      amount: big,
+    });
+    assert.ok(payload);
+    assert.equal(payload.parameters[0].value.length <= 25, true);
+    const amountParam = payload.parameters[1];
+    assert.equal(amountParam.name, 'AMOUNT');
+    assert.equal(amountParam.value, '100000000000000000 ریال');
+    assert.ok(amountParam.value.length <= 25);
+    // every template with an amount param stays within the limit for any safe integer
+    for (const event of Object.keys(templates) as (keyof typeof templates)[]) {
+      const p = verifyPayload({
+        event,
+        ref: 'R'.repeat(40),
+        amount: Number.MAX_SAFE_INTEGER,
+      });
+      assert.ok(p, `${event} payload`);
+      for (const param of p.parameters)
+        assert.ok(
+          param.value.length <= 25,
+          `${event} ${param.name} too long: ${param.value.length}`,
+        );
+    }
+    // invalid refs and negative amounts are still rejected (no SMS at all)
+    assert.equal(
+      verifyPayload({ event: 'FLIGHT_CANCELED', ref: '***', amount: 1 }),
+      null,
+    );
+    assert.equal(
+      verifyPayload({ event: 'FLIGHT_CANCELED', ref: 'ABC', amount: -5 }),
+      null,
+    );
+  } finally {
     process.env = env;
   }
 });

@@ -10,6 +10,8 @@ import {
   FlightAirport,
   FlightBookingReceipt,
   FlightBookingStatus,
+  FLIGHT_CANCEL_DELAY_MESSAGE,
+  FLIGHT_CANCEL_DELAY_MS,
   airlineName,
 } from '@sanpay/models';
 import { HlmBadgeImports } from '@sanpay/ui/badge';
@@ -46,18 +48,30 @@ export class FlightBookingsPage {
   protected readonly downloadError = signal<string | null>(null);
   private loadingRequest = false;
 
+  private readonly now = signal(Date.now());
+  protected readonly delayMessage = FLIGHT_CANCEL_DELAY_MESSAGE;
+
   constructor() {
     void this.load();
     const timer = setInterval(() => {
+      this.now.set(Date.now());
       if (
         this.bookings().some(
           (booking) =>
-            booking.status === 'PROCESSING' || booking.status === 'REVIEW',
+            booking.status === 'PROCESSING' ||
+            booking.status === 'REVIEW' ||
+            (booking.status === 'CANCEL_REQUESTED' &&
+              !!booking.cancelRequest?.autoUpdate),
         )
       )
         void this.load(false);
     }, 10000);
     this.destroyRef.onDestroy(() => clearInterval(timer));
+  }
+
+  /** Same rule as hotels: cancel unlocks 15 minutes after booking. */
+  protected waitingForCancel(booking: FlightBookingReceipt): boolean {
+    return this.now() < Date.parse(booking.createdAt) + FLIGHT_CANCEL_DELAY_MS;
   }
 
   protected async load(showLoading = true): Promise<void> {
@@ -96,6 +110,34 @@ export class FlightBookingsPage {
     }
   }
 
+  protected readonly deciding = signal(false);
+  protected readonly decideError = signal('');
+  /** پذیرش یا انصراف از جریمهٔ کنسلی */
+  protected async decideCancellation(
+    booking: FlightBookingReceipt,
+    accept: boolean,
+  ) {
+    const request = booking.cancelRequest;
+    if (this.deciding() || !request?.penalty || !request.createdAt) return;
+    this.deciding.set(true);
+    this.decideError.set('');
+    try {
+      await firstValueFrom(
+        this.api.cancelDecision(
+          booking.id,
+          accept,
+          request.penalty,
+          request.createdAt,
+        ),
+      );
+      await this.load(false);
+    } catch {
+      this.decideError.set(booking.id);
+    } finally {
+      this.deciding.set(false);
+    }
+  }
+
   protected async downloadTicket(booking: FlightBookingReceipt): Promise<void> {
     if (this.downloading()) return;
     this.downloading.set(booking.id);
@@ -128,6 +170,8 @@ export class FlightBookingsPage {
       PROCESSING: 'در حال صدور',
       REVIEW: 'در انتظار بررسی',
       REJECTED: 'رزرو ناموفق',
+      CANCEL_REQUESTED: 'در حال کنسل شدن',
+      CANCELED: 'کنسل شد',
     }[status];
   }
 

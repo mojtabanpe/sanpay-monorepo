@@ -17,12 +17,12 @@ import {
   HotelAvailability,
   HotelDetail,
   HotelSummary,
-  NearPlace,
   RoomOffer,
   TourismCity,
 } from '@sanpay/models';
 import { providerRial } from '../money';
 import { encodeId } from '../provider-id';
+import { computeMashhadNearPlaces } from './mashhad-nearby';
 import {
   GrsCity,
   GrsProperty,
@@ -81,12 +81,34 @@ function photosOf(property: { images?: { url: string }[] | null }): string[] {
     .filter((url): url is string => !!url);
 }
 
+function geoOf(
+  latitude: number | string | null | undefined,
+  longitude: number | string | null | undefined,
+): { lat: number; lng: number } | null {
+  if (
+    latitude === null ||
+    latitude === undefined ||
+    longitude === null ||
+    longitude === undefined
+  ) {
+    return null;
+  }
+  if (String(latitude).trim() === '' || String(longitude).trim() === '') {
+    return null;
+  }
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
 export function toHotelDetail(
   property: GrsPropertyDetails,
   cityNames: Map<number, string>,
 ): HotelDetail {
+  const summary = toHotelSummary(property, cityNames);
+  const geo = geoOf(property.latitude, property.longitude);
   return {
-    ...toHotelSummary(property, cityNames),
+    ...summary,
     description: (property.description ?? '').replace(/\r\n/g, '\n').trim(),
     // GRS ساعت ورود/خروج را در Property Details نمی‌دهد — این دو فیلد در
     // داکیومنت v1.18.4 وجود ندارند. خالی می‌مانند تا اپ آن‌ها را نشان ندهد،
@@ -96,15 +118,12 @@ export function toHotelDetail(
     facilities: Object.fromEntries(
       (property.facilities ?? []).map((facility) => [facility.name, true]),
     ),
-    // GRS معادل nearPlaces ندارد
-    nearPlaces: [] as NearPlace[],
+    // GRS معادل nearPlaces ندارد؛ فقط با فعال‌کردن TOURISM_MASHHAD_GEO_NEARBY_ENABLED روی staging محاسبه می‌شود
+    nearPlaces: computeMashhadNearPlaces(geo, summary.cityName),
     // Property Details در GRS نظر کاربران را برنمی‌گرداند.
     reviews: [],
     images: photosOf(property),
-    geo:
-      property.latitude !== null && property.longitude !== null
-        ? { lat: Number(property.latitude), lng: Number(property.longitude) }
-        : null,
+    geo,
   };
 }
 

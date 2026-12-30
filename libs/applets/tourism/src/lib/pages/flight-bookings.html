@@ -95,19 +95,79 @@
           <span>شماره بلیت: <bdi>{{ ticket.number }}</bdi></span>
           <span>PNR: <bdi>{{ ticket.pnr }}</bdi></span>
         </div>
-        }
-        @if (booking.cancelRequestedAt) {
-          <p>درخواست کنسلی در انتظار بررسی پشتیبانی است. بلیت هنوز لغو نشده است.</p>
+        } @if (booking.cancelRequest?.status === 'PENDING' &&
+        booking.cancelRequest?.autoUpdate && booking.cancelRequest?.penalty !=
+        null) {
+        <div class="flex flex-col gap-2 rounded-lg border p-3 text-xs">
+          <p>
+            جریمهٔ کنسلی
+            <bdi>{{ money(booking.cancelRequest!.penalty!) }}</bdi> — ظرف ۱۵
+            دقیقه تصمیم بگیرید:
+          </p>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              hlmBtn
+              variant="destructive"
+              size="sm"
+              [disabled]="deciding()"
+              (click)="decideCancellation(booking, true)"
+            >
+              تأیید جریمه و کنسلی
+            </button>
+            <button
+              type="button"
+              hlmBtn
+              variant="outline"
+              size="sm"
+              [disabled]="deciding()"
+              (click)="decideCancellation(booking, false)"
+            >
+              انصراف از کنسلی
+            </button>
+          </div>
+          @if (decideError() === booking.id) {
+          <p role="alert">
+            ثبت تصمیم ناموفق بود؛ وضعیت یا مبلغ را دوباره بررسی کنید.
+          </p>
+          }
+        </div>
+        } @else if (booking.cancelRequest?.status === 'PENDING') {
+        <p class="text-muted-foreground text-xs leading-5" role="status">
+          درخواست کنسلی در انتظار بررسی پشتیبانی است. بلیت هنوز لغو نشده است.
+        </p>
+        } @else if (booking.cancelRequest?.status === 'REJECTED') {
+        <p class="text-muted-foreground text-xs leading-5" role="status">
+          درخواست کنسلی باطل شد و رزرو شما همچنان قطعی است.
+        </p>
         } @else if (booking.status === 'CONFIRMED' && !booking.refunded) {
-          <details class="my-3">
-            <summary class="cursor-pointer text-destructive">درخواست کنسلی</summary>
-            <p>پشتیبانی درخواست شما را بررسی می‌کند. ثبت درخواست باعث لغو فوری بلیت نمی‌شود.</p>
-            <textarea #note maxlength="300" aria-label="توضیحات کنسلی" placeholder="توضیحات اختیاری" class="w-full rounded border p-2"></textarea>
-            <button type="button" hlmBtn [disabled]="requesting()" (click)="requestCancellation(booking.id, note.value)">ثبت درخواست کنسلی</button>
-            @if (requestError() === booking.id) { <p role="alert">ثبت درخواست ناموفق بود. صفحه را بازخوانی کنید.</p> }
-          </details>
-        }
-        @if (booking.status === 'CONFIRMED' && booking.tickets.length) {
+        <details class="my-3">
+          <summary class="cursor-pointer text-destructive">
+            درخواست کنسلی
+          </summary>
+          <p>ثبت درخواست باعث لغو فوری بلیت نمی‌شود.</p>
+          <textarea
+            #note
+            maxlength="300"
+            aria-label="توضیحات کنسلی"
+            placeholder="توضیحات اختیاری"
+            class="w-full rounded border p-2"
+          ></textarea>
+          <button
+            type="button"
+            hlmBtn
+            [disabled]="requesting() || waitingForCancel(booking)"
+            (click)="requestCancellation(booking.id, note.value)"
+          >
+            ثبت درخواست کنسلی
+          </button>
+          @if (waitingForCancel(booking)) {
+          <p class="text-muted-foreground text-xs">{{ delayMessage }}</p>
+          } @if (requestError() === booking.id) {
+          <p role="alert">ثبت درخواست ناموفق بود. صفحه را بازخوانی کنید.</p>
+          }
+        </details>
+        } @if (booking.status === 'CONFIRMED' && booking.tickets.length) {
         <button
           hlmBtn
           variant="outline"

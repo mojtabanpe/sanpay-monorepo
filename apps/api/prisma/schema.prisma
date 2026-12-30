@@ -768,6 +768,11 @@ model FlightQuote {
 model FlightBooking {
   cancelRequestedAt DateTime?
   cancelNote String?
+  /// فاز internal درخواست کنسلی سمت تأمین‌کننده (SENT/QUOTE/ACCEPT/DECLINE)
+  cancelPhase      String?
+  /// جریمهٔ کنسلی اعلام‌شده از سمت تأمین‌کننده (ریال)
+  cancelFee        BigInt?
+  cancelDecidedAt  DateTime?
   id               String            @id @default(uuid())
   quoteId          String            @unique
   employeeId       String

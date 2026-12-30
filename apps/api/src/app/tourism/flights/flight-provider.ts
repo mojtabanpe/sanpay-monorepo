@@ -208,6 +208,8 @@ export interface ProviderReservation {
   confirmationCode: string;
   status: string;
   totalAmount?: number;
+  /** جریمهٔ کنسلی (ریال) — فقط در پاسخ‌های کنسلی */
+  cancelFee?: number;
   tickets: FlightTicket[];
   passengers?: FlightPassenger[];
 }
@@ -305,9 +307,32 @@ export class FlightProvider {
       );
     }
     if (failed) {
-      // فقط برای درخواستِ نوشتنی (رزرو) «رد قطعی» معنا دارد؛ خطای خواندن
-      // (فرودگاه‌ها، جست‌وجو) را «رزرو را نپذیرفت» گزارش کردن گمراه‌کننده بود.
-      if (body) throw new FlightProviderRejectedException();
+      // An explicit reservation status in the body is the only authoritative
+      // outcome: return it and let the caller map booked/rejected/... onto the
+      // local booking. Any other write failure is AMBIGUOUS — the supplier may
+      // already have committed (409 duplicate, 429 after processing, an
+      // app-level error code, or a response lost to a timeout), and treating it
+      // as a rejection refunds money for a reservation that exists. Only HTTP 422
+      // (validation: nothing could have been created) is a definitive rejection.
+      const value = envelope['value'];
+      const reserve =
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? (value as Record<string, unknown>)['reserve']
+          : undefined;
+      if (
+        reserve &&
+        typeof reserve === 'object' &&
+        typeof (reserve as Record<string, unknown>)['status'] === 'string'
+      ) {
+        return record(value);
+      }
+      if (body) {
+        if (response.status === 422)
+          throw new FlightProviderRejectedException();
+        throw new BadGatewayException(
+          'ارتباط با سرویس پرواز ناموفق بود؛ وضعیت رزرو را پیگیری کنید',
+        );
+      }
       throw new ServiceUnavailableException(
         'سرویس پرواز فعلاً پاسخ نمی‌دهد؛ کمی بعد دوباره تلاش کنید',
       );
@@ -501,6 +526,36 @@ export class FlightProvider {
       throw new BadGatewayException('شناسه رزرو با پاسخ سرویس مطابقت ندارد');
     return result;
   }
+  /**
+   * درخواست کنسلی رزرو — semantics like the GRS agency cancel: the reserve
+   * answers `canceling` + `total_cancellation_fee` (quote) or a final status.
+   * The flight API collection was not available in the local docs; these paths
+   * mirror the flight reserve endpoints (`/api/v2/reserves/...`) and must be
+   * confirmed against the flight API collection before going live.
+   */
+  async cancel(code: string): Promise<ProviderReservation> {
+    return this.reservation(
+      await this.request('/api/v2/reserves/cancel', {
+        confirmation_code: code,
+      }),
+    );
+  }
+  async acceptCancel(code: string): Promise<ProviderReservation> {
+    return this.reservation(
+      await this.request(
+        `/api/v2/reserves/accept-cancel/${encodeURIComponent(code)}`,
+        {},
+      ),
+    );
+  }
+  async rejectCancel(code: string): Promise<ProviderReservation> {
+    return this.reservation(
+      await this.request(
+        `/api/v2/reserves/reject-cancel/${encodeURIComponent(code)}`,
+        {},
+      ),
+    );
+  }
   private reservation(value: Record<string, unknown>): ProviderReservation {
     const r = record(value['reserve']);
     const passengers = Array.isArray(r['passengers'])
@@ -522,9 +577,15 @@ export class FlightProvider {
           };
         })
       : [];
+    const feeRaw = r['total_cancellation_fee'] ?? r['total_canellation_fee'];
     return {
       confirmationCode: str(r['confirmation_code']),
       status: str(r['status']),
+      ...(typeof feeRaw === 'number' &&
+      Number.isSafeInteger(feeRaw) &&
+      feeRaw >= 0
+        ? { cancelFee: feeRaw }
+        : {}),
       tickets,
       passengers: passengers.flatMap((p) => {
         const firstName = optionalStr(p['first_name_en']);

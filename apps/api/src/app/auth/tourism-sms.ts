@@ -47,6 +47,9 @@ export function verifyPayload({ event, ref, amount }: TourismNotice) {
       amount < 0
     )
       return null;
+    // Plain digits (no thousand separators): a safe integer is at most 19
+    // digits, so `… ریال` stays within the 25-char Verify limit and the SMS
+    // is never silently dropped over formatting.
     const cost = String(amount) + ' ریال';
     if (cost.length >= 25) return null;
     parameters.push({ name, value: cost });

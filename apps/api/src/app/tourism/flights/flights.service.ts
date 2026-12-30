@@ -12,6 +12,10 @@ import {
   FlightBookingInput,
   FlightBookingReceipt,
   FlightBookingStatus,
+  FlightCancelPhase,
+  FlightCancelRequestInfo,
+  FLIGHT_CANCEL_DELAY_MESSAGE,
+  FLIGHT_CANCEL_DELAY_MS,
   FlightLeg,
   FlightOffer,
   FlightQuote,
@@ -26,7 +30,11 @@ import {
   notifyEmployeeSms,
 } from '../../auth/status-sms';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PaymentIntent, Prisma } from '../../../generated/prisma/client';
+import {
+  FlightBooking,
+  PaymentIntent,
+  Prisma,
+} from '../../../generated/prisma/client';
 import { UpgService } from '../../upg/upg.service';
 import {
   FlightProvider,
@@ -383,8 +391,14 @@ export class FlightsService {
       }
     } catch (error) {
       if (error instanceof FlightProviderRejectedException) {
+        // Guarded by status so a racing confirmation can never be clobbered;
+        // `refunded: false` keeps the refund itself idempotent.
         await this.prisma.flightBooking.updateMany({
-          where: { id: booking.id, refunded: false },
+          where: {
+            id: booking.id,
+            refunded: false,
+            status: { in: ['PROCESSING', 'REVIEW'] },
+          },
           data: { status: 'REJECTED', refunded: true },
         });
         throw new BadRequestException(
@@ -605,7 +619,23 @@ export class FlightsService {
   async requestCancellation(employeeId: string, id: string, note: unknown) {
     if (typeof note !== 'string' || note.length > 300)
       throw new BadRequestException('یادداشت نامعتبر است');
-    const result = await this.prisma.flightBooking.updateMany({
+    const booking = await this.prisma.flightBooking.findFirst({
+      where: { id, employeeId },
+    });
+    if (!booking) throw new NotFoundException('رزرو پیدا نشد');
+    if (
+      booking.status !== 'CONFIRMED' ||
+      booking.refunded ||
+      booking.cancelRequestedAt
+    )
+      throw new ConflictException('امکان ثبت درخواست وجود ندارد');
+    // Same rule as hotels: a cancel request is allowed only 15 minutes after
+    // the booking was created (server-side 409; the app disables the button).
+    if (Date.now() < booking.createdAt.getTime() + FLIGHT_CANCEL_DELAY_MS)
+      throw new ConflictException(FLIGHT_CANCEL_DELAY_MESSAGE);
+    const live = process.env.FLIGHT_MODE === 'live';
+    const automatic = live && !!booking.confirmationCode;
+    const claimed = await this.prisma.flightBooking.updateMany({
       where: {
         id,
         employeeId,
@@ -613,22 +643,174 @@ export class FlightsService {
         refunded: false,
         cancelRequestedAt: null,
       },
-      data: { cancelRequestedAt: new Date(), cancelNote: note.trim() || null },
+      data: {
+        status: 'CANCEL_REQUESTED',
+        cancelRequestedAt: new Date(),
+        cancelNote: note.trim() || null,
+        cancelPhase: automatic ? 'SENT' : 'SUPPORT',
+      },
     });
-    if (!result.count)
+    if (!claimed.count)
       throw new ConflictException('امکان ثبت درخواست وجود ندارد');
-    if (this.sms) {
-      const booking = await this.prisma.flightBooking
-        .findUnique({ where: { id }, select: { confirmationCode: true } })
+    notifyEmployeeSms(
+      this.prisma,
+      this.sms,
+      employeeId,
+      tourismSms('FLIGHT_CANCEL_REQUESTED', booking.confirmationCode || id),
+    );
+    if (automatic && booking.confirmationCode) {
+      // Never replay a POST after an uncertain response — poll inquiry instead.
+      const res = await this.provider
+        .cancel(booking.confirmationCode)
         .catch(() => null);
-      notifyEmployeeSms(
-        this.prisma,
-        this.sms,
-        employeeId,
-        tourismSms('FLIGHT_CANCEL_REQUESTED', booking?.confirmationCode || id),
-      );
+      if (res) await this.applyCancelStatus(id, res);
     }
     return { requested: true };
+  }
+
+  /**
+   * تصمیم کارمند دربارهٔ جریمهٔ کنسلی (پذیرش/انصراف) — مثل هتل: فقط در فاز
+   * QUOTE با همان مبلغ و همان درخواست، و پس از استعلام تازهٔ وضعیت.
+   */
+  async decideCancellation(
+    employeeId: string,
+    id: string,
+    accept: unknown,
+    penalty: unknown,
+    createdAt: unknown,
+  ) {
+    if (
+      process.env.FLIGHT_MODE !== 'live' ||
+      typeof accept !== 'boolean' ||
+      typeof penalty !== 'number' ||
+      !Number.isSafeInteger(penalty) ||
+      penalty < 0
+    )
+      throw new BadRequestException('درخواست نامعتبر است');
+    const row = await this.prisma.flightBooking.findFirst({
+      where: {
+        id,
+        employeeId,
+        status: 'CANCEL_REQUESTED',
+        cancelPhase: 'QUOTE',
+        cancelFee: BigInt(penalty),
+      },
+    });
+    const code = row?.confirmationCode;
+    if (!row || !code || row.cancelRequestedAt?.toISOString() !== createdAt)
+      throw new ConflictException('درخواست تغییر کرده است');
+    const fresh = await this.provider.inquiry(code).catch(() => null);
+    if (
+      !fresh ||
+      fresh.status !== 'canceling' ||
+      fresh.cancelFee !== Number(row.cancelFee)
+    ) {
+      if (fresh) await this.applyCancelStatus(id, fresh);
+      throw new ConflictException('وضعیت یا جریمه تغییر کرده است');
+    }
+    const cancelPhase: FlightCancelPhase = accept ? 'ACCEPT' : 'DECLINE';
+    const claim = await this.prisma.flightBooking.updateMany({
+      where: {
+        id,
+        status: 'CANCEL_REQUESTED',
+        cancelPhase: 'QUOTE',
+        cancelFee: row.cancelFee,
+      },
+      data: { cancelPhase },
+    });
+    if (!claim.count) throw new ConflictException('درخواست تغییر کرده است');
+    const res = await (
+      accept
+        ? this.provider.acceptCancel(code)
+        : this.provider.rejectCancel(code)
+    ).catch(() => null);
+    if (res) await this.applyCancelStatus(id, res);
+    return { submitted: true };
+  }
+
+  /**
+   * اعمال وضعیت کنسلیِ تأمین‌کننده روی رزرو: `canceling` + جریمه → QUOTE،
+   * `canceled` پس از پذیرش → CANCELED + برگشت وجه، `cancellation_rejected`
+   * یا انصراف → بازگشت به CONFIRMED. همهٔ انتقال‌ها idempotent هستند.
+   */
+  private async applyCancelStatus(
+    id: string,
+    result: ProviderReservation,
+  ): Promise<void> {
+    const row = await this.prisma.flightBooking.findUnique({
+      where: { id },
+    });
+    if (!row || row.status !== 'CANCEL_REQUESTED') return;
+    const ref = result.confirmationCode || row.confirmationCode || id;
+    const fee = result.cancelFee ?? null;
+    if (result.status === 'canceling' && fee !== null) {
+      if (row.cancelPhase === 'QUOTE' && row.cancelFee === BigInt(fee)) return;
+      const changed = await this.prisma.flightBooking.updateMany({
+        where: {
+          id,
+          status: 'CANCEL_REQUESTED',
+          cancelPhase: { in: ['SENT', 'QUOTE'] },
+        },
+        data: { cancelPhase: 'QUOTE', cancelFee: BigInt(fee) },
+      });
+      if (changed.count)
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          row.employeeId,
+          tourismSms('FLIGHT_QUOTE', ref, fee),
+        );
+      return;
+    }
+    if (
+      result.status === 'canceled' &&
+      fee !== null &&
+      ((row.cancelPhase === 'ACCEPT' && row.cancelFee === BigInt(fee)) ||
+        (row.cancelPhase === 'SENT' && fee === 0))
+    ) {
+      const refund = row.amount - BigInt(fee);
+      const done = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.flightBooking.updateMany({
+          where: { id, status: 'CANCEL_REQUESTED', refunded: false },
+          data: {
+            status: 'CANCELED',
+            refunded: true,
+            cancelDecidedAt: new Date(),
+          },
+        });
+        if (!claimed.count) return false;
+        await this.giveBack(tx, row, refund, `کنسلی رزرو پرواز — ${id}`);
+        return true;
+      });
+      if (done)
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          row.employeeId,
+          tourismSms('FLIGHT_CANCELED', ref, refund),
+        );
+      return;
+    }
+    if (
+      result.status === 'cancellation_rejected' ||
+      (row.cancelPhase === 'DECLINE' && result.status === 'booked')
+    ) {
+      const back = await this.prisma.flightBooking.updateMany({
+        where: { id, status: 'CANCEL_REQUESTED' },
+        data: {
+          status: 'CONFIRMED',
+          cancelPhase: null,
+          cancelDecidedAt: new Date(),
+        },
+      });
+      if (back.count)
+        notifyEmployeeSms(
+          this.prisma,
+          this.sms,
+          row.employeeId,
+          tourismSms('FLIGHT_CANCEL_REJECTED', ref),
+        );
+    }
   }
 
   async receipt(employeeId: string, id: string): Promise<FlightBookingReceipt> {
@@ -643,6 +825,7 @@ export class FlightsService {
       confirmationCode: b.confirmationCode,
       cancelRequestedAt: b.cancelRequestedAt?.toISOString() ?? null,
       cancelNote: b.cancelNote,
+      cancelRequest: toFlightCancelInfo(b),
       status: b.status as FlightBookingStatus,
       offer: b.quote.offer as unknown as FlightOffer,
       amount: Number(b.amount),
@@ -675,8 +858,16 @@ export class FlightsService {
     try {
       const rows = await this.prisma.flightBooking.findMany({
         where: {
-          status: { in: ['PROCESSING', 'REVIEW'] },
-          confirmationCode: { not: null },
+          OR: [
+            {
+              status: { in: ['PROCESSING', 'REVIEW'] },
+              confirmationCode: { not: null },
+            },
+            {
+              status: 'CANCEL_REQUESTED',
+              confirmationCode: { not: null },
+            },
+          ],
           updatedAt: { lt: new Date(Date.now() - 10000) },
         },
         take: 20,
@@ -685,7 +876,9 @@ export class FlightsService {
       for (const b of rows) {
         try {
           const result = await this.provider.inquiry(b.confirmationCode ?? '');
-          if (result.status === 'approved') {
+          if (b.status === 'CANCEL_REQUESTED') {
+            await this.applyCancelStatus(b.id, result);
+          } else if (result.status === 'approved') {
             await this.issueApproved(b.id, Number(b.amount), result);
           } else {
             await this.applyStatus(b.id, result);
@@ -700,6 +893,35 @@ export class FlightsService {
       this.polling = false;
     }
   }
+}
+
+/** Cancel-request info shown on the employee's booking card. */
+function toFlightCancelInfo(b: FlightBooking): FlightCancelRequestInfo | null {
+  if (!b.cancelRequestedAt) return null;
+  const createdAt = b.cancelRequestedAt.toISOString();
+  const autoUpdate = b.cancelPhase != null && b.cancelPhase !== 'SUPPORT';
+  const penalty = b.cancelFee != null ? Number(b.cancelFee) : undefined;
+  if (b.status === 'CANCELED')
+    return {
+      ...(autoUpdate && { autoUpdate: true }),
+      ...(penalty !== undefined && { penalty }),
+      status: 'APPROVED',
+      createdAt,
+      decidedAt: b.cancelDecidedAt?.toISOString() ?? null,
+    };
+  if (b.status === 'CANCEL_REQUESTED')
+    return {
+      ...(autoUpdate && { autoUpdate: true }),
+      ...(penalty !== undefined && { penalty }),
+      status: 'PENDING',
+      createdAt,
+      decidedAt: null,
+    };
+  return {
+    status: 'REJECTED',
+    createdAt,
+    decidedAt: b.cancelDecidedAt?.toISOString() ?? null,
+  };
 }
 
 export function isValidIranianNationalCode(value: string): boolean {

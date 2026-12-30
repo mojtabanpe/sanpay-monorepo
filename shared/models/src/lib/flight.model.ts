@@ -76,7 +76,29 @@ export type FlightBookingStatus =
   | 'PROCESSING'
   | 'CONFIRMED'
   | 'REJECTED'
-  | 'REVIEW';
+  | 'REVIEW'
+  | 'CANCEL_REQUESTED'
+  | 'CANCELED';
+/**
+ * Same rule as hotels: canceling a flight is allowed only 15 minutes after
+ * booking. The server rejects earlier attempts with 409 and the app disables
+ * the button until then.
+ */
+export const FLIGHT_CANCEL_DELAY_MS = 15 * 60_000;
+export const FLIGHT_CANCEL_DELAY_MESSAGE =
+  'امکان کنسل کردن رزرو ۱۵ دقیقه پس از ثبت فعال می‌شود.';
+/** فاز داخلی درخواست کنسلی — فقط برای هماهنگی داخلی، به کارمند نشان داده نمی‌شود */
+export type FlightCancelPhase =
+  'SENT' | 'QUOTE' | 'ACCEPT' | 'DECLINE' | 'SUPPORT';
+export type FlightCancelRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+/** آخرین درخواست کنسلی یک رزرو پرواز، روی کارت رزرو کارمند */
+export interface FlightCancelRequestInfo {
+  autoUpdate?: boolean;
+  penalty?: number;
+  status: FlightCancelRequestStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
 export interface FlightTicket {
   id: number;
   number: string;
@@ -87,6 +109,7 @@ export interface FlightTicket {
 export interface FlightBookingReceipt {
   cancelRequestedAt?: string | null;
   cancelNote?: string | null;
+  cancelRequest?: FlightCancelRequestInfo | null;
   tickets: FlightTicket[];
   id: string;
   confirmationCode: string | null;

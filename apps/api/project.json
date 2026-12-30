@@ -69,7 +69,7 @@
     "test-eghamat24": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "node -r @swc-node/register --test apps/api/tests/eghamat24.test.ts",
+        "command": "node -r @swc-node/register --test apps/api/tests/eghamat24.test.ts apps/api/tests/mashhad-nearby.test.ts",
         "env": {
           "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
         }

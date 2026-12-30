@@ -37,11 +37,23 @@ export class FlightsService {
       '/api/tourism/flights/bookings',
     );
   }
-  /** بلیت PDF رزرو قطعی پرواز */
+  /** درخواست کنسلی رزرو پرواز (۱۵ دقیقه بعد از ثبت) */
   requestCancellation(id: string, note: string) {
     return this.http.post(
       `/api/tourism/flights/bookings/${encodeURIComponent(id)}/cancel-request`,
       { note },
+    );
+  }
+  /** تصمیم کارمند دربارهٔ جریمهٔ کنسلی (پذیرش/انصراف) */
+  cancelDecision(
+    id: string,
+    accept: boolean,
+    penalty: number,
+    createdAt: string,
+  ) {
+    return this.http.post(
+      `/api/tourism/flights/bookings/${encodeURIComponent(id)}/cancel-decision`,
+      { accept, penalty, createdAt },
     );
   }
   ticket(id: string) {
