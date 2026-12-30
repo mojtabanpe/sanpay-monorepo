@@ -150,6 +150,14 @@ export const appRoutes: Route[] = [
           import('./pages/admins/admins').then((m) => m.AdminsPage),
       },
       {
+        path: 'site-costs',
+        canActivate: [superAdminGuard],
+        loadComponent: () =>
+          import('./pages/site-costs/site-costs').then(
+            (m) => m.SiteCostsPage,
+          ),
+      },
+      {
         path: 'settings',
         loadComponent: () =>
           import('./pages/settings/settings').then((m) => m.SettingsPage),

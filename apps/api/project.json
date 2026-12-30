@@ -188,6 +188,15 @@
         "env": { "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json" }
       }
     },
+    "test-site-costs": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r @swc-node/register --test apps/api/tests/site-costs.test.ts",
+        "env": {
+          "SWC_NODE_PROJECT": "apps/api/tsconfig.test.json"
+        }
+      }
+    },
     "test-admin": {
       "executor": "nx:run-commands",
       "options": {
