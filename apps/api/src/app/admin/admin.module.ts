@@ -3,6 +3,7 @@ import { AdminAuditInterceptor, AdminAuditController } from './admin-audit';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AvatarsModule } from '../avatars/avatars.module';
+import { HotelProvidersModule } from '../tourism/hotel-providers.module';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCompaniesService } from './admin-companies.service';
 import { AdminSiteCostsService } from './admin-site-costs.service';
@@ -17,6 +18,7 @@ import {
   AdminAuthController,
   AdminCompaniesController,
   AdminEmployeesController,
+  AdminHotelProvidersController,
   AdminReportsController,
   AdminSettingsController,
   AdminSiteCostsController,
@@ -30,7 +32,7 @@ import {
  * پس اینجا فقط سرویس‌ها و کنترلرها می‌آیند.
  */
 @Module({
-  imports: [AuthModule, AvatarsModule],
+  imports: [AuthModule, AvatarsModule, HotelProvidersModule],
   controllers: [
     AdminAuditController,
     AdminAuthController,
@@ -43,6 +45,7 @@ import {
     AdminWalletsController,
     AdminReportsController,
     AdminSiteCostsController,
+    AdminHotelProvidersController,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: AdminAuditInterceptor },

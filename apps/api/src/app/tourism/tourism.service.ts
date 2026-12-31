@@ -91,27 +91,30 @@ export class TourismService {
    */
   async hotels(cityId: string | null): Promise<HotelSummary[]> {
     if (cityId) {
-      const hotels = await this.providers.forId(cityId).hotels(cityId);
+      const provider = await this.providers.forId(cityId);
+      const hotels = await provider.hotels(cityId);
       return hotels.filter((hotel) => allowedHotelRate(hotel.rate));
     }
 
+    const [active, assignCity] = await Promise.all([
+      this.providers.all(),
+      this.providers.cityAssigner(),
+    ]);
     const lists = await Promise.all(
-      this.providers
-        .all()
-        .map((provider) =>
-          this.safe(provider.key, () => provider.hotels(null)),
-        ),
+      active.map((provider) =>
+        this.safe(provider.key, () => provider.hotels(null)),
+      ),
     );
 
-    // شهرهای مشهدِ هتل‌یار نباید در فهرست «همهٔ شهرها» بیایند، وگرنه کارمند
-    // هتلی از مشهد می‌بیند که قرار بوده از اقامت۲۴ بیاید
+    // شهرهایی که به تأمین‌کنندهٔ دیگر سپرده شده‌اند نباید از provider فعلی بیایند،
+    // وگرنه کارمند هتلی می‌بیند که قرار بوده از تأمین‌کنندهٔ دیگری سرو شود
     return lists
       .flat()
       .filter(
         (hotel) =>
           allowedHotelRate(hotel.rate) &&
           (providerOf(hotel.id) === 'eg' ||
-            !this.providers.servedByEghamat24(hotel.cityName)),
+            assignCity(hotel.cityName) !== 'eg'),
       );
   }
 
@@ -128,20 +131,21 @@ export class TourismService {
       : 'catalog';
     const cards = await this.cachedList(key, async () => {
       if (!cityId) return this.hotels(null);
-      const [results, cities] = await Promise.all([
-        this.providers.forId(cityId).search({
-          checkin: dto.checkin,
-          nights: dto.nights,
-          hotelId: null,
-          cityId,
-          // فیلتر ستارهٔ ۳ به بالا سمت سرور: هم به تأمین‌کننده می‌رود هم
-          // روی نتیجه اعمال می‌شود تا شمارندهٔ «X اقامتگاه پیدا شد» دقیق باشد
-          rate: MIN_HOTEL_STARS,
-          capacity: dto.capacity,
-          childAges: dto.childAges ?? [],
-        }),
+      const [provider, cities] = await Promise.all([
+        this.providers.forId(cityId),
         this.cities(),
       ]);
+      const results = await provider.search({
+        checkin: dto.checkin,
+        nights: dto.nights,
+        hotelId: null,
+        cityId,
+        // فیلتر ستارهٔ ۳ به بالا سمت سرور: هم به تأمین‌کننده می‌رود هم
+        // روی نتیجه اعمال می‌شود تا شمارندهٔ «X اقامتگاه پیدا شد» دقیق باشد
+        rate: MIN_HOTEL_STARS,
+        capacity: dto.capacity,
+        childAges: dto.childAges ?? [],
+      });
       const cityName = cities.find((city) => city.id === cityId)?.name ?? '';
       return results
         .filter(
@@ -195,7 +199,8 @@ export class TourismService {
   }
 
   async hotel(hotelId: string): Promise<HotelDetail> {
-    const hotel = await this.providers.forId(hotelId).hotel(hotelId);
+    const provider = await this.providers.forId(hotelId);
+    const hotel = await provider.hotel(hotelId);
     if (!hotel || !allowedHotelRate(hotel.rate, true)) {
       throw new NotFoundException('هتل پیدا نشد');
     }
@@ -228,7 +233,7 @@ export class TourismService {
         'برای جست‌وجوی اتاق خالی، شهر را انتخاب کنید',
       );
     }
-    const results = await this.providers.forId(scope).search(params);
+    const results = await (await this.providers.forId(scope)).search(params);
     // هتلِ مشخص با ستارهٔ نامعلوم رد نمی‌شود؛ جست‌وجوی شهری فقط ۳ ستاره به بالا
     return results.filter((result) =>
       allowedHotelRate(result.rate ?? 0, !!dto.hotelId),

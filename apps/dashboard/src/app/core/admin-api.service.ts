@@ -48,6 +48,8 @@ import {
   UpdateCompanyInput,
   UpdateStoreInput,
   UpdateWalletDefinitionInput,
+  HotelProvidersResponse,
+  UpdateHotelProvidersInput,
 } from '@sanpay/models';
 import { firstValueFrom } from 'rxjs';
 
@@ -595,6 +597,18 @@ export class AdminApiService {
     );
   }
 
+  // ─── تأمین‌کنندگان هتل (تنظیمات مسیریابی در پنل ادمین) ─────────────
+  hotelProviders() {
+    return this.get<HotelProvidersResponse>('/api/admin/tourism/hotel-providers');
+  }
+
+  updateHotelProviders(input: UpdateHotelProvidersInput) {
+    return this.put<HotelProvidersResponse['settings']>(
+      '/api/admin/tourism/hotel-providers',
+      input,
+    );
+  }
+
   private get<T>(url: string, query: Query = {}) {
     return firstValueFrom(
       this.http.get<T>(url, { params: this.params(query) }),
@@ -616,6 +630,10 @@ export class AdminApiService {
 
   private patch<T>(url: string, body: unknown) {
     return firstValueFrom(this.http.patch<T>(url, body));
+  }
+
+  private put<T>(url: string, body: unknown) {
+    return firstValueFrom(this.http.put<T>(url, body));
   }
 }
 

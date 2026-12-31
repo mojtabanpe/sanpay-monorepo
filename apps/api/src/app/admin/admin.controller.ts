@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   StreamableFile,
@@ -65,8 +66,11 @@ import {
   SiteCostQueryDto,
   UpdateSiteCostDto,
 } from './dto/site-cost.dto';
+import { UpdateHotelProvidersDto } from './dto/hotel-providers.dto';
 import { AdminAccess, AnyAdminPermission } from './permissions.decorator';
 import { Roles, WRITE_ROLES } from './roles.decorator';
+import { HotelProviderSettingsService } from '../tourism/hotel-provider-settings.service';
+import { HotelProviderRouter } from '../tourism/providers/hotel-provider.router';
 
 /** ورود داشبورد — تنها مسیر بدون توکن مدیر */
 @Controller('admin/auth')
@@ -473,6 +477,40 @@ export class AdminSiteCostsController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.siteCosts.remove(id);
+  }
+}
+
+/**
+/** «تأمین‌کنندگان هتل» — مسیریابی بین دو تأمین‌کننده؛ فقط در پنل ادمین قابل ویرایش است.
+ *
+ * GET is available to every signed-in admin; PUT/PATCH is limited to
+ * SUPER_ADMIN/ADMIN (VIEWER gets 403), matching the other management sections.
+ * Writes are recorded in AdminAuditLog by the database trigger
+ * (capture_admin_write on HotelProviderSetting) via AdminAuditInterceptor.
+ */
+@Controller('admin/tourism/hotel-providers')
+@UseGuards(AdminJwtGuard)
+export class AdminHotelProvidersController {
+  constructor(
+    private readonly settings: HotelProviderSettingsService,
+    private readonly router: HotelProviderRouter,
+  ) {}
+
+  /** Current settings + the selectable city list (disabled providers are not called). */
+  @Get()
+  async get() {
+    const [settings, cities] = await Promise.all([
+      this.settings.resolve(),
+      this.router.cityOptions(),
+    ]);
+    return { settings, cities };
+  }
+
+  @Put()
+  @Patch()
+  @Roles(...WRITE_ROLES)
+  async update(@Body() dto: UpdateHotelProvidersDto) {
+    return this.settings.save(dto);
   }
 }
 

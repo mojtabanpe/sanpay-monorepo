@@ -1,5 +1,6 @@
 import { egLive, matchesEg } from './eg-reservation';
 import { hotelyarEnabled } from './hotelyar-enabled';
+import { HotelProviderSettingsService } from './hotel-provider-settings.service';
 import { GrsClient } from './providers/eghamat24/grs.types';
 import { Injectable, Optional, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
@@ -91,7 +92,16 @@ export class HotelyarStatusSync {
     private readonly gds: GdsClient,
     private readonly webhook: TourismWebhookService,
     @Optional() private readonly grs?: GrsClient,
+    @Optional() private readonly providerSettings?: HotelProviderSettingsService,
   ) {}
+
+  /** هتل‌یار فعال است؟ — از تنظیمات دیتابیس (با fallback به env) */
+  private async isHotelyarEnabled(): Promise<boolean> {
+    if (this.providerSettings) {
+      return (await this.providerSettings.resolve()).hotelyarEnabled;
+    }
+    return hotelyarEnabled();
+  }
 
   private pendingCursor: string | null = null;
   private pendingRunning = false;
@@ -210,12 +220,13 @@ export class HotelyarStatusSync {
   }
 
   /** ترتیب ثابت id (نه updatedAt که برای رزرو بدون تغییر عوض نمی‌شود) */
-  private page(
+  private async page(
     after: string | null,
     pendingOnly = false,
   ): Promise<HotelBooking[]> {
     // هتل‌یار غیرفعال ⇒ رزروهای hy خودکار استعلام نمی‌شوند (صفر call به API او)
-    const hyCondition: Prisma.HotelBookingWhereInput[] = hotelyarEnabled()
+    const hyCondition: Prisma.HotelBookingWhereInput[] =
+      (await this.isHotelyarEnabled())
       ? [
           {
             provider: 'hy',
@@ -328,7 +339,8 @@ export class HotelyarStatusSync {
       return { ...outcome, result: changed ? 'applied' : 'duplicate' };
     }
     // هتل‌یار غیرفعال ⇒ رزروهای legacyِ hy خودکار استعلام نمی‌شوند (صفر call)
-    if (!hotelyarEnabled()) return { ...base, result: 'no-change' };
+    if (!(await this.isHotelyarEnabled()))
+      return { ...base, result: 'no-change' };
     const inspected = await this.inspect(booking);
     if (inspected.result === 'unsupported') {
       return { ...base, result: 'no-change' };

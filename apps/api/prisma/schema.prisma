@@ -1103,3 +1103,27 @@ model SiteCost {
   @@index([period, status])
   @@index([workDate])
 }
+
+// ─── تنظیمات تأمین‌کنندگان هتل (قابل ویرایش در پنل ادمین) ─────────────────
+
+/// نام نمایشی تأمین‌کنندهٔ هتل در تنظیمات — با شناسهٔ داخلی (`hy`/`eg`) فرق دارد.
+enum HotelProviderName {
+  HOTELYAR
+  EGHAMAT24
+}
+
+/// تنظیمات سراسری مسیریابی هتل — یک رکورد (id = "default").
+/// با هر ذخیرهٔ ادمین، کش روتر باطل می‌شود و تغییر بلافاصله اعمال می‌شود.
+/// اگر رکوردی نباشد، fallback به متغیرهای محیطی (HOTELYAR_ENABLED / EGHAMAT24_CITIES) می‌شود.
+model HotelProviderSetting {
+  id               String            @id @default("default")
+  hotelyarEnabled  Boolean           @default(false)
+  eghamat24Enabled Boolean           @default(true)
+  defaultProvider  HotelProviderName @default(EGHAMAT24)
+  /// نگاشت نام/شناسهٔ شهر → تأمین‌کننده؛ پیش‌فرض {} یعنی «defaultProvider»
+  cityProviders    Json              @default("{}")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  // DB-level CHECK constraints (at least one enabled; default must be enabled) live in the migration SQL.
+}

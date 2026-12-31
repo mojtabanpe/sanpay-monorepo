@@ -119,7 +119,7 @@ export class HotelListPage {
   protected readonly error = signal<string | null>(null);
 
   /**
-   * صفحه‌بندی سمت سرور: نتیجهٔ کامل (با پروداکشنِ هتل‌یار حدود ۱ مگابایت، ۹۷٪
+   * صفحه‌بندی سمت سرور: نتیجهٔ کامل (با entranceРазмер provider حدود ۱ مگابایت، ۹۷٪
    * آن فهرست اتاق‌ها) فقط در سرور می‌ماند و هر صفحه ۲۰ کارت بی‌اتاق است.
    */
   private static readonly PAGE_SIZE = 20;

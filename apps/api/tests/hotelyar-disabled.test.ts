@@ -11,6 +11,8 @@ import { HotelProviderRouter } from '../src/app/tourism/providers/hotel-provider
 import { HotelProvider } from '../src/app/tourism/providers/hotel-provider';
 import { ProviderKey } from '../src/app/tourism/providers/provider-id';
 import { HotelyarStatusSync } from '../src/app/tourism/hotelyar-status-sync.service';
+import { HotelProviderSettingsService } from '../src/app/tourism/hotel-provider-settings.service';
+import { PrismaService } from '../src/app/prisma/prisma.service';
 
 /** Hutcherson_env را حفظ می‌کند و بعد از تست برمی‌گرداند */
 async function withEnv(
@@ -77,7 +79,18 @@ class FakeProvider extends HotelProvider {
 
 const city = (id: string, name: string): TourismCity => ({ id, name });
 
-function makeRouter() {
+/** سرویس تنظیمات با prisma ساختگی — بدون رکورد یعنی fallback به env */
+function makeSettings(row: Record<string, unknown> | null = null) {
+  const prisma = {
+    hotelProviderSetting: {
+      findUnique: async () => row,
+      upsert: async ({ create }: { create: Record<string, unknown> }) => create,
+    },
+  };
+  return new HotelProviderSettingsService(prisma as unknown as PrismaService);
+}
+
+function makeRouter(settings = makeSettings()) {
   const hy = new FakeProvider('hy', [
     city('hy:1', 'تهران'),
     city('hy:2', 'مشهد'),
@@ -86,8 +99,12 @@ function makeRouter() {
     city('eg:3', 'مشهد مقدس'),
     city('eg:4', 'شیراز'),
   ]);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { router: new HotelProviderRouter(hy as any, eg as any), hy, eg };
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    router: new HotelProviderRouter(hy as any, eg as any, settings),
+    hy,
+    eg,
+  };
 }
 
 test('hotelyar disabled (default): zero hotelyar calls, all cities from eg', async () => {
@@ -96,7 +113,10 @@ test('hotelyar disabled (default): zero hotelyar calls, all cities from eg', asy
     async () => {
       const { router, hy, eg } = makeRouter();
 
-      assert.deepEqual(router.all().map((p) => p.key), ['eg']);
+      assert.deepEqual(
+        (await router.all()).map((p) => p.key),
+        ['eg'],
+      );
 
       const cities = await router.cities();
       assert.equal(hy.calls, 0, 'hotelyar.cities must not be called');
@@ -105,11 +125,11 @@ test('hotelyar disabled (default): zero hotelyar calls, all cities from eg', asy
         ['eg:4', 'eg:3'],
       );
 
-      assert.equal(router.servedByEghamat24('تهران'), true);
-      assert.equal(router.servedByEghamat24('هر شهر دیگری'), true);
+      assert.equal(await router.providerForCity('تهران'), 'eg');
+      assert.equal(await router.providerForCity('هر شهر دیگری'), 'eg');
 
-      assert.throws(() => router.forId('hy:12'), NotFoundException);
-      assert.equal(router.forId('eg:3').key, 'eg');
+      await assert.rejects(router.forId('hy:12'), NotFoundException);
+      assert.equal((await router.forId('eg:3')).key, 'eg');
       assert.equal(hy.calls, 0);
       assert.ok(eg.calls >= 0);
     },
@@ -123,21 +143,21 @@ test('HOTELYAR_ENABLED=true restores the old split (reversible)', async () => {
       const { router, hy } = makeRouter();
 
       assert.deepEqual(
-        router.all().map((p) => p.key),
+        (await router.all()).map((p) => p.key),
         ['hy', 'eg'],
       );
 
       const cities = await router.cities();
-      // رفتار قدیمی: فقط مشهد از اقامت۲۴ (eg:3)، بقیهٔ شهرها از hy؛ مشهدِ hy فیلتر می‌شود
+      // old behavior via env fallback: only Mashhad from eg (eg:3), the rest from hy; hy's Mashhad is filtered out
       assert.deepEqual(
         cities.map((c) => c.id).sort(),
         ['eg:3', 'hy:1'].sort(),
       );
       assert.equal(hy.calls, 1);
 
-      assert.equal(router.servedByEghamat24('مشهد'), true);
-      assert.equal(router.servedByEghamat24('تهران'), false);
-      assert.equal(router.forId('hy:12').key, 'hy');
+      assert.equal(await router.providerForCity('مشهد'), 'eg');
+      assert.equal(await router.providerForCity('تهران'), 'hy');
+      assert.equal((await router.forId('hy:12')).key, 'hy');
     },
   );
 });

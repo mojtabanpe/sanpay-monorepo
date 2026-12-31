@@ -46,7 +46,7 @@ export function addDays(isoDate: string, days: number): string {
 }
 
 /**
- * تبدیل بین `YYYY-MM-DD` میلادی (زبان API و هتل‌یار) و `JalaliDate`
+ * تبدیل بین `YYYY-MM-DD` میلادی (زبان API و سرویس هتل) و `JalaliDate`
  * (چیزی که hlm-date-picker نشان می‌دهد). تبدیل فقط در همین مرز انجام می‌شود؛
  * هرچه به سرور می‌رود میلادی می‌ماند.
  */

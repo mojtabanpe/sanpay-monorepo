@@ -88,6 +88,12 @@ export const ADMIN_ROLE_LABELS: Record<string, string> = {
   VIEWER: 'فقط مشاهده',
 };
 
+// فقط در پنل ادمین مجاز است — هرگز در اپ کارمندان نمایش داده نمی‌شود
+export const HOTEL_PROVIDER_LABELS: Record<string, string> = {
+  HOTELYAR: 'هتل‌یار',
+  EGHAMAT24: 'اقامت۲۴',
+};
+
 // ─── UPG ────────────────────────────────────────────────────────────────
 
 export const GATEWAY_PAYMENT_STATUS_LABELS: Record<string, string> = {

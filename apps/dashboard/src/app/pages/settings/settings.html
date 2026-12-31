@@ -127,5 +127,146 @@
         </div>
       </div>
     }
+
+    @if (canManageProviders()) {
+      <div hlmCard class="lg:col-span-2">
+        <div hlmCardHeader>
+          <h3 hlmCardTitle>تأمین‌کنندگان هتل</h3>
+          <p hlmCardDescription>
+            انتخاب می‌کنید هتل‌های هر شهر از کدام تأمین‌کننده گرفته شود؛
+            تغییرات بلافاصله و بدون نیاز به راه‌اندازی مجدد سرور اعمال می‌شود.
+          </p>
+        </div>
+        <div hlmCardContent class="flex flex-col gap-6">
+          @if (providersLoading()) {
+            <p class="text-muted-foreground text-sm">در حال بارگذاری تنظیمات…</p>
+          }
+
+          <!-- فعال/غیرفعال کردن تأمین‌کننده‌ها -->
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label
+              class="flex items-center justify-between gap-4 rounded-lg border p-3"
+              for="provider-hotelyar"
+            >
+              <div>
+                <p class="font-medium">{{ providerLabels['HOTELYAR'] }}</p>
+                <p class="text-muted-foreground text-xs">
+                  سرویس اول
+                </p>
+              </div>
+              <hlm-switch
+                inputId="provider-hotelyar"
+                [checked]="hotelyarOn()"
+                [disabled]="providersSaving()"
+                aria-label="فعال‌سازی хотел‌یار"
+                (checkedChange)="toggleProvider('hotelyar', $event)"
+              />
+            </label>
+            <label
+              class="flex items-center justify-between gap-4 rounded-lg border p-3"
+              for="provider-eghamat24"
+            >
+              <div>
+                <p class="font-medium">{{ providerLabels['EGHAMAT24'] }}</p>
+                <p class="text-muted-foreground text-xs">
+                  سرویس دوم
+                </p>
+              </div>
+              <hlm-switch
+                inputId="provider-eghamat24"
+                [checked]="eghamat24On()"
+                [disabled]="providersSaving()"
+                aria-label="فعال‌سازی اقامت۲۴"
+                (checkedChange)="toggleProvider('eghamat24', $event)"
+              />
+            </label>
+          </div>
+
+          <!-- تأمین‌کنندهٔ پیش‌فرض؛ فقط وقتی هر دو فعال‌اند -->
+          @if (hotelyarOn() && eghamat24On()) {
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-sm font-medium">تأمین‌کنندهٔ پیش‌فرض:</span>
+              <hlm-select
+                class="w-56"
+                [value]="defaultProvider()"
+                (valueChange)="onDefaultProviderChange($event)"
+              >
+                <hlm-select-trigger id="default-provider" class="w-full">
+                  <hlm-select-value />
+                </hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal>
+                  <hlm-select-item value="HOTELYAR">{{ providerLabels['HOTELYAR'] }}</hlm-select-item>
+                  <hlm-select-item value="EGHAMAT24">{{ providerLabels['EGHAMAT24'] }}</hlm-select-item>
+                </hlm-select-content>
+              </hlm-select>
+            </div>
+          }
+
+          <!-- فهرست شهرها با تنظیم اختصاصی -->
+          <div class="flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <input
+                hlmInput
+                class="w-64"
+                type="search"
+                placeholder="جستجوی شهر…"
+                [ngModel]="citySearch()"
+                (ngModelChange)="citySearch.set($event)"
+              />
+              <label class="flex min-h-10 cursor-pointer items-center gap-2 text-sm" for="only-custom">
+                <hlm-checkbox
+                  inputId="only-custom"
+                  [checked]="onlyCustom()"
+                  (checkedChange)="onlyCustom.set($event === true)"
+                />
+                فقط شهرهای دارای تنظیم اختصاصی
+              </label>
+            </div>
+            <div class="max-h-72 divide-y overflow-y-auto rounded-lg border">
+              @for (row of cityRows(); track row.key) {
+                <div class="flex items-center justify-between gap-3 px-3 py-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm">{{ row.name }}</span>
+                    <span hlmBadge variant="outline" class="text-[11px]">
+                      {{ providerLabels[row.provider] }}
+                    </span>
+                  </div>
+                  <hlm-select
+                    class="w-44"
+                    [value]="cityChoice()[row.key] ?? 'default'"
+                    (valueChange)="setCityChoice(row.key, $event)"
+                  >
+                    <hlm-select-trigger class="h-8 w-full">
+                      <hlm-select-value />
+                    </hlm-select-trigger>
+                    <hlm-select-content *hlmSelectPortal>
+                      <hlm-select-item value="default">
+                        پیش‌فرض ({{ providerLabels[defaultProvider()] }})
+                      </hlm-select-item>
+                      <hlm-select-item value="HOTELYAR">{{ providerLabels['HOTELYAR'] }}</hlm-select-item>
+                      <hlm-select-item value="EGHAMAT24">{{ providerLabels['EGHAMAT24'] }}</hlm-select-item>
+                    </hlm-select-content>
+                  </hlm-select>
+                </div>
+              } @empty {
+                <p class="text-muted-foreground p-3 text-sm">شهری یافت نشد.</p>
+              }
+            </div>
+          </div>
+
+          @if (providersNotice()) {
+            <div hlmAlert>
+              <p hlmAlertDescription>{{ providersNotice() }}</p>
+            </div>
+          }
+
+          <div>
+            <button hlmBtn [disabled]="providersSaving()" (click)="saveProviders()">
+              {{ providersSaving() ? 'در حال ذخیره…' : 'ذخیرهٔ تنظیمات' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   </section>
 </div>

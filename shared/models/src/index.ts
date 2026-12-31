@@ -16,3 +16,4 @@ export * from './lib/session-policy';
 export * from './lib/hotel-refund.model';
 export * from './lib/support';
 export * from './lib/site-cost.model';
+export * from './lib/hotel-providers.model';
